@@ -305,3 +305,5 @@ legend { padding: 0 5px; }
   .metrics { gap: 12px; }
   .metric, .chart-panel, .stock-panel, .activity-panel, .inventory-card { padding: 18px; }
 }
+
+.page-header .demo-label { margin: 0 0 7px; color: var(--green); font-weight: 700; font-size: 11px; letter-spacing: .02em; }

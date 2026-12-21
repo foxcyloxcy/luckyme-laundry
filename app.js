@@ -1,3 +1,4 @@
+import { demoApi as api } from './demo.js';
 import { expenseCategories, peso, servicePrice, services, shiftDay, shopDate, supplies } from './model.js';
 
 const paths = {
@@ -52,13 +53,6 @@ function rangeLabel(data) {
   return `${shortDate(data.start)} – ${shortDate(data.end)}, ${data.end.slice(0, 4)}`;
 }
 
-async function api(path, options) {
-  const response = await fetch(path, options);
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.error);
-  return data;
-}
-
 function renderNav() {
   shell.innerHTML = `
     <aside class="sidebar">
@@ -101,7 +95,7 @@ function action(label, type, iconName = 'plus', className = 'primary') {
 
 function pageHeader(title, description, button = '') {
   return `<header class="page-header">
-    <div><h1>${title}</h1><p>${description}</p></div>
+    <div><p class="demo-label">Demo · Sample data</p><h1>${title}</h1><p>${description}</p></div>
     <div class="header-actions">${button}
       <button class="button icon-button mobile-settings" data-action="settings" aria-label="Pricing settings">${icon('settings')}</button>
     </div>

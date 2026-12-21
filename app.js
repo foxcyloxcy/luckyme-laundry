@@ -57,7 +57,7 @@ function renderNav() {
   shell.innerHTML = `
     <aside class="sidebar">
       <button class="brand" data-view="overview" aria-label="LuckyMe Laundry overview">
-        <span class="brand-mark">${icon('washer')}</span>
+        <img class="brand-mark" src="./luckyme-washer.webp" alt="" width="49" height="49">
         <span><b>LuckyMe</b><small>LAUNDRY</small></span>
       </button>
       <nav class="navigation" aria-label="Main navigation">
@@ -156,7 +156,7 @@ function stockSnapshot(data) {
     <div class="stock-list">
       ${Object.entries(supplies).map(([key, label]) => `
         <div class="stock-item">
-          <span class="tile-icon ${key === 'detergent' ? 'mint' : 'lavender'}">${icon(key === 'detergent' ? 'drop' : 'flower')}</span>
+          <span class="tile-icon ${key === 'detergent' ? 'sky' : 'gold'}">${icon(key === 'detergent' ? 'drop' : 'flower')}</span>
           <span>${label}</span>
           <strong>${data.inventory[key].closing === null ? 'Pending' : escapeHtml(data.inventory[key].closing) + ' doses'}</strong>
         </div>`).join('')}
@@ -174,7 +174,7 @@ function rowMarkup(item, isSale, withDate = true) {
     ? ' · ' + [item.detergent ? item.detergent + ' extra detergent' : '', item.fabcon ? item.fabcon + ' extra Fabcon' : ''].filter(Boolean).join(' + ') : '';
   const amount = isSale ? item.quantity * item.unitPrice + item.addOnTotal : item.amount;
   return `<div class="entry-row">
-    <span class="tile-icon ${isSale ? 'mint' : 'peach'}">${icon(isSale ? 'sales' : 'expenses')}</span>
+    <span class="tile-icon ${isSale ? 'sky' : 'coral'}">${icon(isSale ? 'sales' : 'expenses')}</span>
     <div class="entry-description"><strong>${title}</strong><span>${date}${description}${addOns}</span></div>
     <b class="entry-amount">${isSale ? '' : '−'}${peso(amount)}</b>
     <button class="icon-button edit-entry" data-action="${isSale ? 'sale' : 'expense'}" data-id="${item.id}" aria-label="Edit ${isSale ? 'sale' : 'expense'}">${icon('edit')}</button>
@@ -189,7 +189,7 @@ function recentActivity(data) {
   return `<section class="panel activity-panel">
     <div class="panel-heading"><div><h2>Recent activity</h2><p>${rangeLabel(data)}</p></div></div>
     ${rows.length ? rows.map(({ item, isSale }) => rowMarkup(item, isSale, data.period !== 'day')).join('') : `
-      <div class="empty"><span class="tile-icon mint">${icon('sales')}</span><div>
+      <div class="empty"><span class="tile-icon sky">${icon('sales')}</span><div>
         <strong>No entries yet</strong><p>Sales and expenses for this period will appear here.</p>
       </div></div>`}
   </section>`;
@@ -205,12 +205,12 @@ function overview(data) {
         <div class="hero-content"><span>${label}</span><strong>${peso(totals.revenue)}</strong>
           <p>${totals.orders} ${totals.orders === 1 ? 'sale' : 'sales'} <span>·</span> ${totals.loads} ${totals.loads === 1 ? 'load or item' : 'loads and items'}</p>
         </div>
-        <div class="hero-art" aria-hidden="true"><i></i><i></i><i></i><div class="hero-machine"><div class="machine-door"></div></div></div>
+        <div class="hero-art" aria-hidden="true"><i></i><i></i><i></i><img class="hero-logo" src="./luckyme-washer.webp" alt="" width="164" height="164"></div>
       </section>
       <div class="metrics">
-        ${metric('washer', 'mint', totals.wash, 'Wash cycles')}
-        ${metric('dry', 'lavender', totals.dry, 'Dry cycles')}
-        ${metric('expenses', 'peach', peso(totals.expenses), 'Expenses')}
+        ${metric('washer', 'sky', totals.wash, 'Wash cycles')}
+        ${metric('dry', 'gold', totals.dry, 'Dry cycles')}
+        ${metric('expenses', 'coral', peso(totals.expenses), 'Expenses')}
       </div>
     </div>
     <div class="overview-detail">${cycleChart(data.trend)}${stockSnapshot(data)}</div>
@@ -224,13 +224,13 @@ function ledger(data, isSale) {
   return `${pageHeader(title, description, action(isSale ? 'New sale' : 'New expense', isSale ? 'sale' : 'expense'))}
     ${dateControls(data)}
     <div class="ledger-metrics">
-      ${metric(isSale ? 'sales' : 'expenses', isSale ? 'mint' : 'peach', peso(isSale ? data.totals.revenue : data.totals.expenses), isSale ? 'Total sales' : 'Total expenses')}
-      ${isSale ? metric('washer', 'mint', data.totals.wash, 'Wash cycles') + metric('dry', 'lavender', data.totals.dry, 'Dry cycles') : ''}
+      ${metric(isSale ? 'sales' : 'expenses', isSale ? 'sky' : 'coral', peso(isSale ? data.totals.revenue : data.totals.expenses), isSale ? 'Total sales' : 'Total expenses')}
+      ${isSale ? metric('washer', 'sky', data.totals.wash, 'Wash cycles') + metric('dry', 'gold', data.totals.dry, 'Dry cycles') : ''}
     </div>
     <section class="panel activity-panel">
       <div class="panel-heading"><div><h2>${isSale ? 'Sale records' : 'Expense records'}</h2><p>${rangeLabel(data)}</p></div></div>
       ${records.length ? records.map((item) => rowMarkup(item, isSale, data.period !== 'day')).join('') : `
-        <div class="empty"><span class="tile-icon ${isSale ? 'mint' : 'peach'}">${icon(isSale ? 'sales' : 'expenses')}</span>
+        <div class="empty"><span class="tile-icon ${isSale ? 'sky' : 'coral'}">${icon(isSale ? 'sales' : 'expenses')}</span>
         <div><strong>No ${title.toLowerCase()} in this period</strong><p>Use the button above to add your first entry.</p></div></div>`}
     </section>`;
 }
@@ -251,7 +251,7 @@ function inventoryPanel(data) {
         status = 'variance';
       }
       return `<section class="panel inventory-card">
-        <div class="panel-heading"><div class="heading-icon"><span class="tile-icon ${key === 'detergent' ? 'mint' : 'lavender'}">${icon(key === 'detergent' ? 'drop' : 'flower')}</span><h2>${label}</h2></div></div>
+        <div class="panel-heading"><div class="heading-icon"><span class="tile-icon ${key === 'detergent' ? 'sky' : 'gold'}">${icon(key === 'detergent' ? 'drop' : 'flower')}</span><h2>${label}</h2></div></div>
         <dl><div><dt>Previous day close</dt><dd>${item.opening ?? 'Pending'}</dd></div>
           <div><dt>Stock received</dt><dd>${item.received}</dd></div>
           <div><dt>Add-on doses sold</dt><dd>${item.addOns}</dd></div>

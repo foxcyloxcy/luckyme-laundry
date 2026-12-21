@@ -1,5 +1,5 @@
-import { demoApi as api } from './demo.js';
-import { expenseCategories, peso, servicePrice, services, shiftDay, shopDate, supplies } from './model.js';
+import { demoApi as api } from './demo.js?v=multi-item-1';
+import { expenseCategories, lineTotals, peso, saleItems, saleTotals, servicePrice, services, shiftDay, shopDate, supplies } from './model.js?v=multi-item-1';
 
 const paths = {
   washer: '<rect x="3" y="2.5" width="18" height="19" rx="3"/><path d="M3 7.5h18M6.5 5h.2m3 0h.2"/><circle cx="12" cy="14" r="4"/><path d="M8.2 14q1.8-1.8 3.8 0t3.8 0"/>',
@@ -166,16 +166,20 @@ function stockSnapshot(data) {
 }
 
 function rowMarkup(item, isSale, withDate = true) {
-  const saleLabel = isSale ? services[item.service].label : '';
-  const title = isSale ? saleLabel : escapeHtml(item.note);
+  const totals = isSale ? saleTotals(item.lines) : null;
+  const singleLine = item.lines?.length === 1;
+  const title = isSale ? (singleLine ? saleItems[item.lines[0].type].label : `Sale · ${item.lines.length} items`) : escapeHtml(item.note);
   const date = withDate ? shortDate(item.day) + ' · ' : '';
-  const description = isSale ? `${item.quantity} × ${peso(item.unitPrice)} · ${item.wash} wash / ${item.dry} dry` : item.category;
-  const addOns = isSale && (item.detergent || item.fabcon)
-    ? ' · ' + [item.detergent ? item.detergent + ' extra detergent' : '', item.fabcon ? item.fabcon + ' extra Fabcon' : ''].filter(Boolean).join(' + ') : '';
-  const amount = isSale ? item.quantity * item.unitPrice + item.addOnTotal : item.amount;
+  const description = isSale
+    ? item.lines.map((line) => `${line.quantity} × ${singleLine ? peso(line.unitPrice) : saleItems[line.type].label}`).join(' · ')
+    : item.category;
+  const cycles = isSale && totals.loads ? `${totals.wash} wash · ${totals.dry} dry` : '';
+  const amount = isSale ? totals.revenue : item.amount;
   return `<div class="entry-row">
     <span class="tile-icon ${isSale ? 'sky' : 'coral'}">${icon(isSale ? 'sales' : 'expenses')}</span>
-    <div class="entry-description"><strong>${title}</strong><span>${date}${description}${addOns}</span></div>
+    <div class="entry-description"><strong>${title}</strong>
+      <span>${date}${description}</span>${cycles ? `<span>${cycles}</span>` : ''}
+    </div>
     <b class="entry-amount">${isSale ? '' : '−'}${peso(amount)}</b>
     <button class="icon-button edit-entry" data-action="${isSale ? 'sale' : 'expense'}" data-id="${item.id}" aria-label="Edit ${isSale ? 'sale' : 'expense'}">${icon('edit')}</button>
   </div>`;
@@ -241,7 +245,7 @@ function inventoryPanel(data) {
     <div class="inventory-grid">
     ${Object.entries(supplies).map(([key, label]) => {
       const item = data.inventory[key];
-      let comparison = 'Enter closing counts for this date and the previous day to compare usage.';
+      let comparison = 'A starting count and a closing count are needed to compare usage.';
       let status = 'pending';
       if (item.difference === 0) {
         comparison = 'Matches logged wash cycles';
@@ -252,10 +256,9 @@ function inventoryPanel(data) {
       }
       return `<section class="panel inventory-card">
         <div class="panel-heading"><div class="heading-icon"><span class="tile-icon ${key === 'detergent' ? 'sky' : 'gold'}">${icon(key === 'detergent' ? 'drop' : 'flower')}</span><h2>${label}</h2></div></div>
-        <dl><div><dt>Previous day close</dt><dd>${item.opening ?? 'Pending'}</dd></div>
-          <div><dt>Stock received</dt><dd>${item.received}</dd></div>
-          <div><dt>Add-on doses sold</dt><dd>${item.addOns}</dd></div>
+        <dl><div><dt>Starting count</dt><dd>${item.opening ?? 'Pending'}</dd></div>
           <div><dt>Closing count</dt><dd>${item.closing ?? 'Pending'}</dd></div>
+          <div><dt>Add-on doses sold</dt><dd>${item.addOns}</dd></div>
           <div><dt>Doses used for washes</dt><dd>${item.washDoses ?? 'Pending'}</dd></div>
           <div><dt>Logged wash cycles</dt><dd>${data.dailyWash}</dd></div>
         </dl>
@@ -263,7 +266,7 @@ function inventoryPanel(data) {
       </section>`;
     }).join('')}
     </div>
-    <p class="inventory-note">One standard dose of each supply is expected per wash. Wash doses are calculated from the previous close plus stock received, less today’s close and add-ons sold.</p>`;
+    <p class="inventory-note">Today’s closing count carries forward as tomorrow’s starting count. Wash doses are estimated from the starting count minus the closing count and add-on doses sold.</p>`;
 }
 
 function render() {
@@ -277,11 +280,11 @@ function render() {
 }
 
 function field(label, name, value = '', options = {}) {
-  const { type = 'number', min = 0, max = 999, step = 1, required = true, detail = '' } = options;
+  const { type = 'number', min = 0, max = 999, step = 1, required = true, detail = '', placeholder = '' } = options;
   const limits = type === 'number' ? `min="${min}" max="${max}" step="${step}" inputmode="${step === 1 ? 'numeric' : 'decimal'}"`
     : type === 'date' ? `min="2000-01-01" max="${shopDate()}"` : '';
   return `<label class="field"><span>${label}</span>
-    <input type="${type}" name="${name}" value="${escapeHtml(value)}" ${limits} ${required ? 'required' : ''}>
+    <input type="${type}" name="${name}" value="${escapeHtml(value)}" ${limits} ${required ? 'required' : ''} ${placeholder ? `placeholder="${escapeHtml(placeholder)}"` : ''}>
     ${detail ? `<small>${detail}</small>` : ''}
   </label>`;
 }
@@ -295,26 +298,49 @@ function selectField(label, name, options, selected) {
 const priceInput = { max: 100000, step: 0.01 };
 const notesField = (label, value) => `<label class="field"><span>${label}</span><textarea name="note" rows="2" maxlength="240">${escapeHtml(value)}</textarea></label>`;
 
+function saleLineFields(day, type, line) {
+  const price = line?.unitPrice ?? servicePrice(type, day, state.data.openingDate);
+  const options = (items) => Object.entries(items).map(([value, item]) =>
+    `<option value="${value}" ${value === type ? 'selected' : ''}>${item.label}</option>`).join('');
+  return `<fieldset class="sale-item" data-sale-line data-custom-price="${Boolean(line)}">
+    <legend>Item</legend>
+    <div class="sale-item-top">
+      <label class="field"><span>Service or add-on</span><select name="itemType" required>
+        <option value="" disabled ${type === '' ? 'selected' : ''}>Choose an item</option>
+        <optgroup label="Laundry services">${options(services)}</optgroup>
+        <optgroup label="Supply add-ons">${options({ detergent: saleItems.detergent, fabcon: saleItems.fabcon })}</optgroup>
+      </select></label>
+      <button type="button" class="icon-button remove-item" data-action="remove-sale-item" aria-label="Remove item">${icon('close')}</button>
+    </div>
+    <div class="form-grid">
+      <div class="field">
+        <span data-quantity-label>Quantity</span>
+        <div class="quantity-stepper">
+          <button type="button" data-quantity-step="-1" aria-label="Decrease quantity">−</button>
+          <input type="number" name="itemQuantity" aria-label="Quantity" inputmode="numeric" min="1" max="999" required value="${line?.quantity ?? 1}">
+          <button type="button" data-quantity-step="1" aria-label="Increase quantity">+</button>
+        </div>
+      </div>
+      ${field('Unit price (₱)', 'itemPrice', price === undefined ? '' : price / 100, priceInput)}
+    </div>
+    <div class="form-grid item-cycles" hidden>
+      ${field('Total wash cycles', 'itemWash', line?.wash ?? 0)}
+      ${field('Total dry cycles', 'itemDry', line?.dry ?? 0)}
+    </div>
+    <div class="item-total" hidden><span></span><strong></strong></div>
+  </fieldset>`;
+}
+
 function saleFields(record) {
   const day = record?.day ?? state.day;
-  const service = record?.service ?? 'full';
-  const defaultPrice = servicePrice(service, day, state.data.openingDate);
-  return `<div class="form-grid">
-    ${selectField('Service', 'service', Object.fromEntries(Object.entries(services).map(([key, item]) => [key, item.label])), service)}
-    ${field('Sale date', 'day', day, { type: 'date' })}
-    ${field('Quantity', 'quantity', record?.quantity ?? 1, { min: 1 })}
-    ${field('Unit price (₱)', 'unitPrice', (record?.unitPrice ?? defaultPrice ?? 0) / 100, priceInput)}
+  const lines = record ? record.lines.map((line) => saleLineFields(day, line.type, line)).join('') : saleLineFields(day, 'full');
+  return `${field('Sale date', 'day', day, { type: 'date' })}
+    <div id="sale-items">${lines}</div>
+    <div class="sale-item-actions">
+      <button type="button" class="button secondary" data-action="add-sale-item" data-type="">${icon('plus')}Service</button>
+      <button type="button" class="button secondary" data-action="add-sale-item" data-type="detergent">${icon('plus')}Detergent</button>
+      <button type="button" class="button secondary" data-action="add-sale-item" data-type="fabcon">${icon('plus')}Fabcon</button>
     </div>
-    <div class="form-grid" id="custom-cycles" ${services[service].wash !== undefined ? 'hidden' : ''}>
-      ${field('Wash cycles for this entry', 'wash', record?.wash ?? 0)}
-      ${field('Dry cycles for this entry', 'dry', record?.dry ?? 0)}
-    </div>
-    <div class="sale-preview" id="cycle-preview"></div>
-    <fieldset><legend>Supply add-ons</legend><div class="form-grid">
-      ${field('Extra detergent doses', 'detergent', record?.detergent ?? 0)}
-      ${field('Extra Fabcon doses', 'fabcon', record?.fabcon ?? 0)}
-      ${field('Total add-on charge (₱)', 'addOnTotal', (record?.addOnTotal ?? 0) / 100, priceInput)}
-    </div></fieldset>
     ${notesField('Notes (optional)', record?.note ?? '')}`;
 }
 
@@ -329,23 +355,58 @@ function expenseFields(record) {
 function stockFields(data) {
   return `<p class="form-context">${fullDate(data.day)} · One dose is one standard wash portion.</p>${Object.entries(supplies).map(([key, label]) => `
     <fieldset><legend>${label}</legend><div class="form-grid">
-      ${field('Total received today', key + 'Received', data.inventory[key].received, { max: 1000000 })}
-      ${field('Physical closing count', key + 'Closing', data.inventory[key].closing ?? '', { max: 1000000, required: false, detail: 'Leave blank if still pending.' })}
-    </div></fieldset>`).join('')}`;
+      ${field('Starting count', key + 'Starting', data.inventory[key].starting ?? '', {
+        max: 1000000, required: false, placeholder: data.inventory[key].carried === null ? 'Pending' : String(data.inventory[key].carried),
+        detail: 'Leave blank to carry forward the previous close.',
+      })}
+      ${field('Closing count', key + 'Closing', data.inventory[key].closing ?? '', { max: 1000000, required: false, detail: 'Leave blank if still pending.' })}
+    </div><div class="item-total"><span>Add-on doses sold</span><strong>${data.inventory[key].addOns}</strong></div></fieldset>`).join('')}`;
 }
 
 function newId() {
   return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
+function readSaleLine(card) {
+  const value = (name) => card.querySelector(`[name="${name}"]`).value;
+  return {
+    type: value('itemType'),
+    quantity: Number(value('itemQuantity')),
+    unitPrice: cents(value('itemPrice')),
+    wash: Number(value('itemWash')),
+    dry: Number(value('itemDry')),
+  };
+}
+
 function renderSalePreview(form) {
-  const data = new FormData(form);
-  const quantity = Number(data.get('quantity'));
-  const service = services[data.get('service')];
-  const wash = service.wash === undefined ? Number(data.get('wash')) : service.wash * quantity;
-  const dry = service.dry === undefined ? Number(data.get('dry')) : service.dry * quantity;
-  form.querySelector('#custom-cycles').hidden = service.wash !== undefined;
-  form.querySelector('#cycle-preview').innerHTML = `<span>${wash} wash · ${dry} dry</span><strong>${peso(quantity * cents(data.get('unitPrice')) + cents(data.get('addOnTotal')))}</strong>`;
+  const cards = Array.from(form.querySelectorAll('[data-sale-line]'));
+  const lines = cards.map((card, index) => {
+    const line = readSaleLine(card);
+    const item = saleItems[line.type];
+    const remove = card.querySelector('.remove-item');
+    const name = `Item ${index + 1}`;
+    card.querySelector('legend').textContent = name;
+    remove.setAttribute('aria-label', `Remove item ${index + 1}`);
+    remove.hidden = cards.length === 1;
+    const quantityLabel = item?.supply ? 'Doses' : 'Quantity';
+    card.querySelector('[data-quantity-label]').textContent = quantityLabel;
+    card.querySelector('[name="itemQuantity"]').setAttribute('aria-label', quantityLabel);
+    const cycleFields = card.querySelector('.item-cycles');
+    const customCycles = item && item.wash === undefined;
+    cycleFields.hidden = !customCycles;
+    for (const input of cycleFields.querySelectorAll('input')) input.disabled = !customCycles;
+    const subtotal = card.querySelector('.item-total');
+    subtotal.hidden = !item;
+    if (item) {
+      const totals = lineTotals(line);
+      subtotal.querySelector('span').textContent = item.supply ? 'Inventory add-on' : `${totals.wash} wash · ${totals.dry} dry`;
+      subtotal.querySelector('strong').textContent = peso(totals.revenue);
+    }
+    return line;
+  });
+  const totals = saleTotals(lines.filter((line) => line.type));
+  form.querySelector('[data-sale-cycles]').textContent = `${totals.wash} wash · ${totals.dry} dry`;
+  form.querySelector('[data-sale-amount]').textContent = peso(totals.revenue);
 }
 
 function openForm(type, id) {
@@ -366,10 +427,12 @@ function openForm(type, id) {
     <div class="settings-prices"><span>Full service <b>₱198</b></span><span>Wash only <b>₱99</b></span><span>Dry + Fold <b>₱119</b></span></div>
     ${field('Shop opening date', 'openingDate', state.data.openingDate, { type: 'date', required: false,
       detail: 'Set the opening date to apply ₱188 full-service pricing for the first 60 days.' })}`;
-  dialog.innerHTML = `<form data-form="${type}" data-id="${record?.id ?? newId()}" data-day="${state.day}" data-custom-price="${Boolean(record)}">
+  dialog.innerHTML = `<form data-form="${type}" data-id="${record?.id ?? newId()}" data-day="${state.day}">
     <div class="dialog-header"><h2 id="entry-title">${label}</h2><button type="button" class="icon-button" data-action="close" aria-label="Close">${icon('close')}</button></div>
     <div class="dialog-body">${fields}<p class="form-error" role="alert" hidden></p></div>
-    <div class="dialog-footer"><button type="button" class="button secondary" data-action="close">Cancel</button>
+    <div class="dialog-footer">
+      ${type === 'sale' ? '<div class="sale-total" aria-live="polite"><span data-sale-cycles></span><strong data-sale-amount></strong></div>' : ''}
+      <button type="button" class="button secondary" data-action="close">Cancel</button>
       <button type="submit" class="button primary">Save ${{ sale: 'sale', expense: 'expense', stock: 'counts', settings: 'settings' }[type]}</button>
     </div>
     </form>`;
@@ -417,21 +480,53 @@ document.addEventListener('change', (event) => {
     load();
   }
   const form = input.closest('form[data-form="sale"]');
-  if (!form || !['service', 'day'].includes(input.name)) return;
+  if (!form || !['itemType', 'day'].includes(input.name)) return;
   const day = form.elements.day.value;
-  const price = day && form.elements.day.checkValidity() ? servicePrice(form.elements.service.value, day, state.data.openingDate) : undefined;
-  if (input.name === 'service' || form.dataset.customPrice !== 'true') {
-    form.elements.unitPrice.value = price === undefined ? '' : price / 100;
-    if (input.name === 'service') form.dataset.customPrice = 'false';
+  if (!day || !form.elements.day.checkValidity()) return;
+  const changedItem = input.closest('[data-sale-line]');
+  if (changedItem) {
+    changedItem.dataset.customPrice = 'false';
+    changedItem.querySelector('[name="itemWash"]').value = 0;
+    changedItem.querySelector('[name="itemDry"]').value = 0;
+  }
+  for (const card of changedItem ? [changedItem] : form.querySelectorAll('[data-sale-line]')) {
+    if (card.dataset.customPrice === 'true') continue;
+    const price = servicePrice(card.querySelector('[name="itemType"]').value, day, state.data.openingDate);
+    card.querySelector('[name="itemPrice"]').value = price === undefined ? '' : price / 100;
+  }
+  renderSalePreview(form);
+});
+
+dialog.addEventListener('click', (event) => {
+  const button = event.target.closest('button');
+  const form = button?.closest('form[data-form="sale"]');
+  if (!form) return;
+  const list = form.querySelector('#sale-items');
+  const { action, type, quantityStep } = button.dataset;
+  if (action === 'add-sale-item') {
+    list.insertAdjacentHTML('beforeend', saleLineFields(form.elements.day.value || state.day, type));
+    const newLine = list.lastElementChild;
+    newLine.querySelector(type ? '[name="itemPrice"]' : '[name="itemType"]').focus();
+  } else if (action === 'remove-sale-item' && list.childElementCount > 1) {
+    const card = button.closest('[data-sale-line]');
+    const focusCard = card.nextElementSibling ?? card.previousElementSibling;
+    card.remove();
+    focusCard.querySelector('[name="itemType"]').focus();
+  } else if (quantityStep) {
+    const input = button.closest('.quantity-stepper').querySelector('input');
+    const next = Number(input.value) + Number(quantityStep);
+    input.value = Math.min(Number(input.max), Math.max(Number(input.min), next));
+  } else {
+    return;
   }
   renderSalePreview(form);
 });
 
 dialog.addEventListener('input', (event) => {
-  const form = event.target.closest('form[data-form="sale"]');
-  if (!form) return;
-  if (event.target.name === 'unitPrice') form.dataset.customPrice = 'true';
-  renderSalePreview(form);
+  const card = event.target.closest('[data-sale-line]');
+  if (!card) return;
+  if (event.target.name === 'itemPrice') card.dataset.customPrice = 'true';
+  renderSalePreview(card.closest('form'));
 });
 
 dialog.addEventListener('submit', async (event) => {
@@ -442,13 +537,11 @@ dialog.addEventListener('submit', async (event) => {
   if (submit.disabled) return;
   const raw = Object.fromEntries(new FormData(form));
   const errorNode = form.querySelector('.form-error');
-  const numeric = (list) => Object.fromEntries(list.map((name) => [name, Number(raw[name])]));
   let endpoint;
   let data;
   if (type === 'sale') {
     endpoint = '/api/sales/' + id;
-    data = { ...raw, ...numeric(['quantity', 'wash', 'dry', 'detergent', 'fabcon']),
-      unitPrice: cents(raw.unitPrice), addOnTotal: cents(raw.addOnTotal) };
+    data = { day: raw.day, note: raw.note, lines: Array.from(form.querySelectorAll('[data-sale-line]'), readSaleLine) };
   }
   if (type === 'expense') {
     endpoint = '/api/expenses/' + id;
@@ -456,8 +549,9 @@ dialog.addEventListener('submit', async (event) => {
   }
   if (type === 'stock') {
     endpoint = '/api/inventory/' + day;
+    const count = (name) => raw[name] === '' ? null : Number(raw[name]);
     data = Object.fromEntries(Object.keys(supplies).map((key) => [
-      key, { received: Number(raw[key + 'Received']), closing: raw[key + 'Closing'] === '' ? null : Number(raw[key + 'Closing']) },
+      key, { starting: count(key + 'Starting'), closing: count(key + 'Closing') },
     ]));
   }
   if (type === 'settings') {
@@ -469,7 +563,7 @@ dialog.addEventListener('submit', async (event) => {
   try {
     await api(endpoint, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
     dialog.close();
-    toast({ sale: 'Sale saved', expense: 'Expense saved', stock: 'Closing counts saved', settings: 'Pricing settings saved' }[type]);
+    toast({ sale: 'Sale saved', expense: 'Expense saved', stock: 'Inventory counts saved', settings: 'Pricing settings saved' }[type]);
     if (data.day) state.day = data.day;
     await load();
   } catch (error) {

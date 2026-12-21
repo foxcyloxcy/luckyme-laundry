@@ -9,6 +9,11 @@ export const services = {
 };
 
 export const supplies = { detergent: 'Detergent', fabcon: 'Fabcon' };
+export const saleItems = {
+  ...services,
+  detergent: { label: 'Extra detergent', wash: 0, dry: 0, supply: 'detergent' },
+  fabcon: { label: 'Extra fabcon', wash: 0, dry: 0, supply: 'fabcon' },
+};
 export const expenseCategories = ['Supplies', 'LPG', 'Electricity', 'Water', 'Rent', 'Labor', 'Maintenance', 'Other'];
 
 const shopCalendar = new Intl.DateTimeFormat('en-CA', {
@@ -51,8 +56,29 @@ export function peso(cents) {
   }).format(cents / 100);
 }
 
-export function reconcile(opening, received, closing, addOns, loggedWash) {
-  const usage = opening === null || closing === null ? null : opening + received - closing;
-  const washDoses = usage === null ? null : usage - addOns;
-  return { opening, received, closing, addOns, usage, washDoses, difference: washDoses === null ? null : washDoses - loggedWash };
+export function lineTotals(line) {
+  const item = saleItems[line.type];
+  return {
+    revenue: line.quantity * line.unitPrice,
+    wash: item.wash === undefined ? line.wash : item.wash * line.quantity,
+    dry: item.dry === undefined ? line.dry : item.dry * line.quantity,
+    loads: item.supply ? 0 : line.quantity,
+    detergent: item.supply === 'detergent' ? line.quantity : 0,
+    fabcon: item.supply === 'fabcon' ? line.quantity : 0,
+  };
+}
+
+export function saleTotals(lines) {
+  const totals = { revenue: 0, wash: 0, dry: 0, loads: 0, detergent: 0, fabcon: 0 };
+  for (const line of lines) {
+    const subtotal = lineTotals(line);
+    for (const key of Object.keys(totals)) totals[key] += subtotal[key];
+  }
+  return totals;
+}
+
+export function reconcile(carried, starting, closing, addOns, loggedWash) {
+  const opening = starting ?? carried;
+  const washDoses = opening === null || closing === null ? null : opening - closing - addOns;
+  return { carried, starting, opening, closing, addOns, washDoses, difference: washDoses === null ? null : washDoses - loggedWash };
 }

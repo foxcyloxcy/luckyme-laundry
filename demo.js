@@ -1,4 +1,4 @@
-import { dateRange, reconcile, services, shiftDay, shopDate, supplies } from './model.js';
+import { dateRange, reconcile, saleItems, saleTotals, services, shiftDay, shopDate, supplies } from './model.js?v=multi-item-1';
 
 const today = shopDate();
 const sales = [];
@@ -19,8 +19,8 @@ function addExamples() {
   const startingCount = 100;
   const balances = { detergent: startingCount, fabcon: startingCount };
   stock.set(shiftDay(firstDate, -1), {
-    detergent: { received: 0, closing: startingCount },
-    fabcon: { received: 0, closing: startingCount },
+    detergent: { starting: null, closing: startingCount },
+    fabcon: { starting: null, closing: startingCount },
   });
   for (const [index, loads] of dailyLoads.entries()) {
     const day = shiftDay(firstDate, index);
@@ -28,19 +28,26 @@ function addExamples() {
       const preset = services[service];
       const quantity = item === 0 ? loads - 7 : item === 2 || item === 5 ? 2 : 1;
       return {
-        id: `sample-sale-${index}-${item}`, day, service, quantity,
+        type: service, quantity,
         unitPrice: preset.price ?? (service === 'comforter' ? 26000 : 19800),
-        wash: (preset.wash ?? 1) * quantity, dry: (preset.dry ?? 1) * quantity,
-        detergent: item === 0 ? 2 : 0, fabcon: item === 2 ? 1 : 0,
-        addOnTotal: item === 0 ? 2000 : item === 2 ? 1000 : 0, note: '',
-        updatedAt: `${day} 0${item + 1}:00:00`,
+        wash: 1, dry: 1,
       };
     });
-    sales.push(...orders);
+    const mixedSale = [
+      orders[0], orders[3],
+      { type: 'detergent', quantity: 2, unitPrice: 1000 },
+      { type: 'fabcon', quantity: 1, unitPrice: 1000 },
+    ];
+    const dailySales = [mixedSale, ...[1, 2, 4, 5].map((item) => [orders[item]])].map((lines, item) => ({
+      id: `sample-sale-${index}-${item}`, day, lines, note: '', updatedAt: `${day} 0${item + 4}:00:00`,
+    }));
+    sales.push(...dailySales);
+    const totals = saleTotals(dailySales.flatMap((sale) => sale.lines));
     const count = Object.fromEntries(Object.keys(supplies).map((key) => {
-      const received = index === 3 ? 60 : index === 6 ? 30 : 0;
-      balances[key] += received - orders.reduce((total, order) => total + order.wash + order[key], 0);
-      return [key, { received, closing: balances[key] }];
+      const adjustment = index === 1 ? 60 : index === 4 ? 30 : 0;
+      const currentCount = balances[key] + adjustment;
+      balances[key] = currentCount - totals.wash - totals[key];
+      return [key, { starting: adjustment ? currentCount : null, closing: balances[key] }];
     }));
     stock.set(day, count);
     if (index % 2 === 0) {
@@ -52,39 +59,28 @@ function addExamples() {
 
 addExamples();
 
-function orderTotal(order) {
-  return order.quantity * order.unitPrice + order.addOnTotal;
-}
-
 function sortedRange(entries, start, end) {
   return entries.filter(({ day }) => day >= start && day <= end)
     .sort((a, b) => b.day.localeCompare(a.day) || b.updatedAt.localeCompare(a.updatedAt));
 }
 
-function cycleTotals(orders) {
-  return orders.reduce((sum, order) => ({
-    revenue: sum.revenue + orderTotal(order),
-    wash: sum.wash + order.wash,
-    dry: sum.dry + order.dry,
-    loads: sum.loads + order.quantity,
-    orders: sum.orders + 1,
-  }), { revenue: 0, wash: 0, dry: 0, loads: 0, orders: 0 });
+function cycleTotals(receipts) {
+  return { ...saleTotals(receipts.flatMap((sale) => sale.lines)), orders: receipts.length };
 }
 
 function report(day, period) {
   const { start, end } = dateRange(day, period);
   const orders = sortedRange(sales, start, end);
   const spending = sortedRange(expenses, start, end);
-  const todayOrders = sales.filter((entry) => entry.day === day);
-  const dailyWash = cycleTotals(todayOrders).wash;
+  const dailyTotals = cycleTotals(sales.filter((entry) => entry.day === day));
   const dayStock = stock.get(day);
   const previousStock = stock.get(shiftDay(day, -1));
   const inventory = Object.fromEntries(Object.keys(supplies).map((key) => [
-    key, reconcile(previousStock?.[key].closing ?? null, dayStock?.[key].received ?? 0,
-      dayStock?.[key].closing ?? null, todayOrders.reduce((sum, order) => sum + order[key], 0), dailyWash),
+    key, reconcile(previousStock?.[key].closing ?? null, dayStock?.[key].starting ?? null,
+      dayStock?.[key].closing ?? null, dailyTotals[key], dailyTotals.wash),
   ]));
   return {
-    day, period, start, end, dailyWash, openingDate, inventory, sales: orders, expenses: spending,
+    day, period, start, end, dailyWash: dailyTotals.wash, openingDate, inventory, sales: orders, expenses: spending,
     totals: { ...cycleTotals(orders), expenses: spending.reduce((sum, expense) => sum + expense.amount, 0) },
     trend: Array.from({ length: 7 }, (_, index) => {
       const date = shiftDay(day, index - 6);
@@ -109,14 +105,18 @@ export async function demoApi(path, options) {
   const [, , resource, id] = url.pathname.split('/');
   const data = JSON.parse(options.body);
   if (resource === 'sales') {
-    const preset = services[data.service];
-    const wash = preset.wash === undefined ? data.wash : preset.wash * data.quantity;
-    const dry = preset.dry === undefined ? data.dry : preset.dry * data.quantity;
-    if (!wash && !dry) throw new Error('Enter at least one wash or dry cycle for this service.');
-    if (data.addOnTotal && !data.detergent && !data.fabcon) {
-      throw new Error('Add a detergent or Fabcon dose for the add-on charge.');
+    if (!Array.isArray(data.lines) || !data.lines.length) throw new Error('Add at least one item to the sale.');
+    for (const line of data.lines) {
+      if (!Object.hasOwn(saleItems, line.type)) throw new Error('Choose a service or add-on for each item.');
+      if (!Number.isInteger(line.quantity) || line.quantity < 1 || !Number.isSafeInteger(line.unitPrice) || line.unitPrice < 0) {
+        throw new Error('Enter a valid quantity and unit price for each item.');
+      }
+      const item = saleItems[line.type];
+      if (item.wash === undefined && (!line.wash && !line.dry)) {
+        throw new Error(`Enter a wash or dry cycle count for ${item.label}.`);
+      }
     }
-    return save(sales, id, { ...data, wash, dry });
+    return save(sales, id, data);
   }
   if (resource === 'expenses') {
     if (!data.note.trim()) throw new Error('Enter what the expense was for.');

@@ -234,8 +234,33 @@ dialog form { display: flex; flex-direction: column; max-height: min(calc(100dvh
 .field textarea { resize: vertical; }
 fieldset { margin: 15px 0 14px; min-width: 0; padding: 11px; border: 1px solid var(--line); border-radius: 9px; }
 legend { padding: 0 5px; }
-.sale-preview { display: flex; justify-content: space-between; align-items: center; gap: 8px; background: var(--sky); color: #124d75; padding: 9px 11px; border-radius: 8px; margin-top: 12px; font-size: 13px; }
-.sale-preview strong { font-size: 17px; }
+.sale-item { background: var(--canvas); padding: 10px 11px 11px; }
+.sale-item-top { display: flex; align-items: flex-end; gap: 5px; margin-bottom: 11px; }
+.sale-item-top .field { flex: 1; margin: 0; }
+.remove-item { color: var(--muted); }
+.remove-item .icon { width: 17px; height: 17px; }
+.quantity-stepper { display: grid; grid-template-columns: 35px minmax(0, 1fr) 35px; }
+.quantity-stepper input {
+  border-radius: 0; padding: 4px 2px; text-align: center; appearance: textfield;
+}
+.quantity-stepper input::-webkit-inner-spin-button,
+.quantity-stepper input::-webkit-outer-spin-button { appearance: none; margin: 0; }
+.quantity-stepper button {
+  border: 1px solid #c5d8e7; background: #fff; color: var(--navy); font-size: 18px; padding: 0;
+}
+.quantity-stepper button:first-child { border-right: 0; border-radius: 8px 0 0 8px; }
+.quantity-stepper button:last-child { border-left: 0; border-radius: 0 8px 8px 0; }
+.quantity-stepper button:hover { background: var(--sky); }
+.item-total {
+  display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  padding-top: 9px; margin-top: 10px; border-top: 1px solid var(--line); font-size: 13px;
+}
+.item-total span { color: var(--muted); }
+.sale-item-actions { display: flex; gap: 7px; flex-wrap: wrap; margin: 0 0 14px; }
+.sale-item-actions .button { min-height: 42px; padding-inline: 9px; }
+.sale-total { display: flex; flex-direction: column; margin-right: auto; gap: 2px; min-width: 0; }
+.sale-total span { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.sale-total strong { font-size: 19px; letter-spacing: -.03em; overflow-wrap: anywhere; }
 .settings-prices { display: flex; justify-content: space-between; gap: 7px; font-size: 12px; margin-bottom: 14px; padding: 9px; border-radius: 8px; background: var(--canvas); }
 .settings-prices b { display: block; }
 .form-error { margin-top: 10px; color: #a83629; font-size: 13px; }

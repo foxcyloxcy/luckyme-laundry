@@ -67,7 +67,7 @@ function renderNav() {
             ${icon(key)}<span>${label}</span>
           </button>`).join('')}
       </nav>
-      <button class="settings-link" data-action="settings">${icon('settings')}<span>Pricing settings</span></button>
+      <button class="settings-link" data-action="settings" aria-label="Pricing settings">${icon('settings')}<span>Pricing settings</span></button>
     </aside>`;
 }
 
@@ -96,10 +96,9 @@ function action(label, type, iconName = 'plus', className = 'primary') {
 
 function pageHeader(title, description, button = '') {
   return `<header class="page-header">
-    <div><p class="demo-label">Demo · Sample data</p><h1>${title}</h1><p>${description}</p></div>
-    <div class="header-actions">${button}
-      <button class="button icon-button mobile-settings" data-action="settings" aria-label="Pricing settings">${icon('settings')}</button>
-    </div>
+    <div class="page-heading"><h1>${title}</h1><span class="demo-label">Demo · Sample data</span>
+      <p class="page-description">${description}</p></div>
+    ${button ? `<div class="header-actions">${button}</div>` : ''}
   </header>`;
 }
 
@@ -177,14 +176,16 @@ function rowMarkup(item, isSale, withDate = true) {
     : item.category;
   const cycles = isSale && totals.loads ? `${totals.wash} wash · ${totals.dry} dry` : '';
   const amount = isSale ? totals.revenue : item.amount;
-  return `<div class="entry-row">
+  const editLabel = [`Edit ${isSale ? 'sale' : 'expense'}`, isSale ? title : item.note,
+    `${date}${payment} · ${description}`, cycles, peso(amount)].filter(Boolean).join(', ');
+  return `<button class="entry-row" data-action="${isSale ? 'sale' : 'expense'}" data-id="${item.id}" aria-label="${escapeHtml(editLabel)}">
     <span class="tile-icon ${isSale ? 'sky' : 'coral'}">${icon(isSale ? 'sales' : 'expenses')}</span>
-    <div class="entry-description"><strong>${title}</strong>
+    <span class="entry-description"><strong>${title}</strong>
       <span>${date}${payment} · ${description}</span>${cycles ? `<span>${cycles}</span>` : ''}
-    </div>
+    </span>
     <b class="entry-amount">${isSale ? '' : '−'}${peso(amount)}</b>
-    <button class="icon-button edit-entry" data-action="${isSale ? 'sale' : 'expense'}" data-id="${item.id}" aria-label="Edit ${isSale ? 'sale' : 'expense'}">${icon('edit')}</button>
-  </div>`;
+    ${icon('right', 'entry-chevron')}
+  </button>`;
 }
 
 function recentActivity(data) {
@@ -219,7 +220,7 @@ function overview(data) {
         ${metric('expenses', 'coral', peso(totals.expenses), 'Expenses')}
       </div>
     </div>
-    <div class="overview-detail">${cycleChart(data.trend)}${stockSnapshot(data)}</div>
+    <div class="overview-detail">${stockSnapshot(data)}${cycleChart(data.trend)}</div>
     ${recentActivity(data)}`;
 }
 
@@ -229,7 +230,7 @@ function ledger(data, isSale) {
   const description = isSale ? 'Log laundry services and supply add-ons.' : 'Track day-to-day shop spending.';
   return `${pageHeader(title, description, action(isSale ? 'New sale' : 'New expense', isSale ? 'sale' : 'expense'))}
     ${dateControls(data)}
-    <div class="ledger-metrics">
+    <div class="ledger-metrics ${isSale ? 'sales-metrics' : 'expense-metrics'}">
       ${metric(isSale ? 'sales' : 'expenses', isSale ? 'sky' : 'coral', peso(isSale ? data.totals.revenue : data.totals.expenses), isSale ? 'Total sales' : 'Total expenses')}
       ${isSale ? metric('washer', 'sky', data.totals.wash, 'Wash cycles') + metric('dry', 'gold', data.totals.dry, 'Dry cycles') : ''}
     </div>
@@ -302,7 +303,7 @@ function cashView(data) {
     : '';
   return `${pageHeader('Cash', 'Track cash in and out, and compare it with the closing count.', countAction)}
     ${dateControls(data)}
-    <div class="ledger-metrics">
+    <div class="ledger-metrics cash-metrics">
       ${metric('cash', 'sky', peso(cashIn), 'Cash sales')}
       ${metric('expenses', 'coral', peso(cashOut), 'Cash expenses')}
       ${metric('sales', 'gold', peso(movement), 'Net cash movement')}
@@ -387,7 +388,7 @@ function saleLineFields(day, type, line) {
       </select></label>
       <button type="button" class="icon-button remove-item" data-action="remove-sale-item" aria-label="Remove item">${icon('close')}</button>
     </div>
-    <div class="form-grid">
+    <div class="form-grid item-values">
       <div class="field">
         <span data-quantity-label>Quantity</span>
         <div class="quantity-stepper">
@@ -509,6 +510,7 @@ function openForm(type, id) {
     'cash-count': 'Daily cash count',
     settings: 'Pricing settings',
   }[type];
+  dialog.dataset.sheet = type;
   let fields;
   if (type === 'sale') fields = saleFields(record);
   if (type === 'expense') fields = expenseFields(record);
@@ -529,8 +531,20 @@ function openForm(type, id) {
     </form>`;
   dialog.setAttribute('aria-labelledby', 'entry-title');
   dialog.showModal();
+  fitSheetToViewport();
   if (type === 'sale') renderSalePreview(dialog.querySelector('form'));
 }
+
+function fitSheetToViewport() {
+  const viewport = window.visualViewport;
+  if (!dialog.open || !viewport || viewport.scale !== 1) return;
+  const offset = Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop);
+  dialog.style.setProperty('--sheet-height', `${viewport.height}px`);
+  dialog.style.setProperty('--sheet-offset', `${offset}px`);
+}
+
+window.visualViewport?.addEventListener('resize', fitSheetToViewport);
+window.visualViewport?.addEventListener('scroll', fitSheetToViewport);
 
 function toast(message) {
   notice.textContent = message;

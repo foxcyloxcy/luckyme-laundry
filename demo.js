@@ -1,9 +1,10 @@
-import { dateRange, reconcile, saleItems, saleTotals, services, shiftDay, shopDate, supplies } from './model.js?v=multi-item-1';
+import { dateRange, lineTotals, paymentMethods, reconcile, saleItems, saleTotals, services, shiftDay, shopDate, supplies } from './model.js?v=cash-1';
 
 const today = shopDate();
 const sales = [];
 const expenses = [];
 const stock = new Map();
+const cashCounts = new Map();
 let openingDate = '';
 
 const exampleServices = ['full', 'wash', 'full', 'dry', 'comforter', 'full'];
@@ -40,6 +41,7 @@ function addExamples() {
     ];
     const dailySales = [mixedSale, ...[1, 2, 4, 5].map((item) => [orders[item]])].map((lines, item) => ({
       id: `sample-sale-${index}-${item}`, day, lines, note: '', updatedAt: `${day} 0${item + 4}:00:00`,
+      payment: item === 3 ? 'gcash' : 'cash',
     }));
     sales.push(...dailySales);
     const totals = saleTotals(dailySales.flatMap((sale) => sale.lines));
@@ -52,8 +54,11 @@ function addExamples() {
     stock.set(day, count);
     if (index % 2 === 0) {
       const [category, note, amount] = expenseLabels[(index / 2) % expenseLabels.length];
-      expenses.push({ id: `sample-expense-${index}`, day, category, note, amount, updatedAt: day + ' 08:00:00' });
+      expenses.push({ id: `sample-expense-${index}`, day, category, note, amount, payment: index === 2 ? 'gcash' : 'cash', updatedAt: day + ' 08:00:00' });
     }
+    const opening = 50000;
+    const { movement } = cashFlow(dailySales, expenses.filter((expense) => expense.day === day));
+    cashCounts.set(day, { opening, counted: day === today ? null : opening + movement - (index === 3 ? 2000 : 0) });
   }
 }
 
@@ -66,6 +71,43 @@ function sortedRange(entries, start, end) {
 
 function cycleTotals(receipts) {
   return { ...saleTotals(receipts.flatMap((sale) => sale.lines)), orders: receipts.length };
+}
+
+function cashFlow(receipts, spending) {
+  const cashIn = cycleTotals(receipts.filter(({ payment = 'cash' }) => payment === 'cash')).revenue;
+  const cashOut = spending.filter(({ payment = 'cash' }) => payment === 'cash')
+    .reduce((sum, { amount }) => sum + amount, 0);
+  return { cashIn, cashOut, movement: cashIn - cashOut };
+}
+
+function drawerDay(day, receipts, spending) {
+  const flow = cashFlow(receipts.filter((sale) => sale.day === day), spending.filter((expense) => expense.day === day));
+  const { opening, counted } = cashCounts.get(day) ?? { opening: 0, counted: null };
+  const expected = opening + flow.movement;
+  return { day, ...flow, opening, counted, expected, difference: counted === null ? null : counted - expected };
+}
+
+function cashReport(day, start, end, receipts, spending) {
+  const days = new Set([
+    ...receipts.map((sale) => sale.day), ...spending.map((expense) => expense.day),
+    ...Array.from(cashCounts.keys()).filter((date) => date >= start && date <= end),
+  ]);
+  const grouped = new Map();
+  for (const { lines } of receipts) {
+    for (const line of lines) {
+      const group = grouped.get(line.type) ?? { quantity: 0, revenue: 0 };
+      group.quantity += line.quantity;
+      group.revenue += lineTotals(line).revenue;
+      grouped.set(line.type, group);
+    }
+  }
+  const items = Object.keys(saleItems).filter((type) => grouped.has(type)).map((type) => ({
+    label: saleItems[type].label, ...grouped.get(type),
+  }));
+  return {
+    ...cashFlow(receipts, spending), close: drawerDay(day, receipts, spending),
+    days: Array.from(days).sort().reverse().map((date) => drawerDay(date, receipts, spending)), items,
+  };
 }
 
 function report(day, period) {
@@ -81,6 +123,7 @@ function report(day, period) {
   ]));
   return {
     day, period, start, end, dailyWash: dailyTotals.wash, openingDate, inventory, sales: orders, expenses: spending,
+    cash: cashReport(day, start, end, orders, spending),
     totals: { ...cycleTotals(orders), expenses: spending.reduce((sum, expense) => sum + expense.amount, 0) },
     trend: Array.from({ length: 7 }, (_, index) => {
       const date = shiftDay(day, index - 6);
@@ -104,6 +147,9 @@ export async function demoApi(path, options) {
   }
   const [, , resource, id] = url.pathname.split('/');
   const data = JSON.parse(options.body);
+  if (['sales', 'expenses'].includes(resource) && !Object.hasOwn(paymentMethods, data.payment)) {
+    throw new Error('Choose how the sale or expense was paid.');
+  }
   if (resource === 'sales') {
     if (!Array.isArray(data.lines) || !data.lines.length) throw new Error('Add at least one item to the sale.');
     for (const line of data.lines) {
@@ -123,6 +169,12 @@ export async function demoApi(path, options) {
     return save(expenses, id, data);
   }
   if (resource === 'inventory') stock.set(id, data);
+  if (resource === 'cash') {
+    if (![data.opening, data.counted ?? 0].every((amount) => Number.isSafeInteger(amount) && amount >= 0)) {
+      throw new Error('Enter valid opening and closing cash amounts.');
+    }
+    cashCounts.set(id, data);
+  }
   if (resource === 'settings') openingDate = data.openingDate;
   return { saved: true };
 }

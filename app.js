@@ -1,5 +1,5 @@
-import { demoApi as api } from './demo.js?v=multi-item-1';
-import { expenseCategories, lineTotals, peso, saleItems, saleTotals, servicePrice, services, shiftDay, shopDate, supplies } from './model.js?v=multi-item-1';
+import { demoApi as api } from './demo.js?v=cash-1';
+import { expenseCategories, lineTotals, paymentMethods, peso, saleItems, saleTotals, servicePrice, services, shiftDay, shopDate, supplies } from './model.js?v=cash-1';
 
 const paths = {
   washer: '<rect x="3" y="2.5" width="18" height="19" rx="3"/><path d="M3 7.5h18M6.5 5h.2m3 0h.2"/><circle cx="12" cy="14" r="4"/><path d="M8.2 14q1.8-1.8 3.8 0t3.8 0"/>',
@@ -7,6 +7,7 @@ const paths = {
   sales: '<path d="M5 3h14v18l-3-2-4 2-4-2-3 2zM8.5 8h7m-7 4h7m-7 4h4"/>',
   inventory: '<path d="m3 7 9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4m-9 4v10M7.5 5l9 4"/>',
   expenses: '<path d="M19 7V5a2 2 0 0 0-2-2H6a3 3 0 0 0 0 6h12a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H6a3 3 0 0 1-3-3V6m17 7h-4a2 2 0 0 0 0 4h4"/>',
+  cash: '<rect x="2.5" y="5.5" width="19" height="13" rx="2.5"/><circle cx="12" cy="12" r="2.5"/><path d="M6.5 12h.2m10.6 0h.2"/>',
   settings: '<path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.5" fill="currentColor" stroke="none"/><circle cx="15" cy="17" r="2.5" fill="currentColor" stroke="none"/>',
   dry: '<path d="M3 8h11a2 2 0 1 0-2-2M3 12h16a2 2 0 1 1-2 2M3 16h8a2 2 0 1 1-2 2"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
@@ -25,7 +26,7 @@ function icon(name, className = '') {
   return `<svg class="icon ${className}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name]}</svg>`;
 }
 
-const views = { overview: 'Overview', sales: 'Sales', inventory: 'Inventory', expenses: 'Expenses' };
+const views = { overview: 'Overview', sales: 'Sales', cash: 'Cash', inventory: 'Inventory', expenses: 'Expenses' };
 const main = document.querySelector('#main');
 const shell = document.querySelector('#shell');
 const dialog = document.querySelector('#entry');
@@ -170,6 +171,7 @@ function rowMarkup(item, isSale, withDate = true) {
   const singleLine = item.lines?.length === 1;
   const title = isSale ? (singleLine ? saleItems[item.lines[0].type].label : `Sale · ${item.lines.length} items`) : escapeHtml(item.note);
   const date = withDate ? shortDate(item.day) + ' · ' : '';
+  const payment = paymentMethods[item.payment ?? 'cash'];
   const description = isSale
     ? item.lines.map((line) => `${line.quantity} × ${singleLine ? peso(line.unitPrice) : saleItems[line.type].label}`).join(' · ')
     : item.category;
@@ -178,7 +180,7 @@ function rowMarkup(item, isSale, withDate = true) {
   return `<div class="entry-row">
     <span class="tile-icon ${isSale ? 'sky' : 'coral'}">${icon(isSale ? 'sales' : 'expenses')}</span>
     <div class="entry-description"><strong>${title}</strong>
-      <span>${date}${description}</span>${cycles ? `<span>${cycles}</span>` : ''}
+      <span>${date}${payment} · ${description}</span>${cycles ? `<span>${cycles}</span>` : ''}
     </div>
     <b class="entry-amount">${isSale ? '' : '−'}${peso(amount)}</b>
     <button class="icon-button edit-entry" data-action="${isSale ? 'sale' : 'expense'}" data-id="${item.id}" aria-label="Edit ${isSale ? 'sale' : 'expense'}">${icon('edit')}</button>
@@ -239,6 +241,78 @@ function ledger(data, isSale) {
     </section>`;
 }
 
+function cashDifference(difference) {
+  if (difference === null) return 'Pending';
+  if (difference === 0) return 'Balanced';
+  return `${peso(Math.abs(difference))} ${difference < 0 ? 'short' : 'over'}`;
+}
+
+function drawerPanel(data) {
+  const { opening, expected, counted, difference } = data.cash.close;
+  return `<section class="panel cash-panel">
+    <div class="panel-heading"><div><h2>Drawer count</h2><p>${fullDate(data.day)}</p></div></div>
+    <dl class="drawer-count">
+      <div><dt>Opening cash</dt><dd>${peso(opening)}</dd></div>
+      <div><dt>Expected closing cash</dt><dd>${peso(expected)}</dd></div>
+      <div><dt>Counted at closing</dt><dd>${counted === null ? 'Pending' : peso(counted)}</dd></div>
+      <div><dt>Difference</dt><dd class="${difference ? 'cash-variance' : ''}">${cashDifference(difference)}</dd></div>
+    </dl>
+    <p class="inventory-note">Expected closing cash is opening cash plus cash sales, minus cash expenses.</p>
+  </section>`;
+}
+
+function cashItemsPanel(data) {
+  const { items, cashIn, cashOut } = data.cash;
+  const { totals } = data;
+  return `<section class="panel cash-panel">
+    <div class="panel-heading"><div><h2>Sales and services</h2>
+      <p>${totals.orders} ${totals.orders === 1 ? 'sale' : 'sales'} · ${totals.wash} wash · ${totals.dry} dry</p></div></div>
+    ${items.length ? `<table class="cash-table">
+      <thead><tr><th scope="col">Item</th><th scope="col">Qty</th><th scope="col">Sales</th></tr></thead>
+      <tbody>${items.map((item) => `<tr><th scope="row">${item.label}</th><td>${item.quantity}</td><td>${peso(item.revenue)}</td></tr>`).join('')}</tbody>
+      <tfoot><tr><th scope="row" colspan="2">Total sales</th><td>${peso(totals.revenue)}</td></tr></tfoot>
+    </table>` : '<p class="cash-empty">No sales in this period.</p>'}
+    <dl class="drawer-count cashless-totals">
+      <div><dt>Cashless sales</dt><dd>${peso(totals.revenue - cashIn)}</dd></div>
+      <div><dt>Cashless expenses</dt><dd>${peso(totals.expenses - cashOut)}</dd></div>
+    </dl>
+  </section>`;
+}
+
+function dailyCashPanel(data) {
+  const { days } = data.cash;
+  const counted = days.filter((entry) => entry.counted !== null).length;
+  return `<section class="panel cash-panel">
+    <div class="panel-heading"><div><h2>Daily cash tally</h2><p>${counted} of ${days.length} recorded days counted</p></div></div>
+    ${days.length ? `<table class="cash-table">
+      <thead><tr><th scope="col">Date</th><th scope="col">Net cash</th><th scope="col">Drawer check</th></tr></thead>
+      <tbody>${days.map((entry) => `<tr>
+        <th scope="row"><button class="cash-day-link" data-cash-day="${entry.day}" aria-label="View cash for ${fullDate(entry.day)}">${shortDate(entry.day)}</button></th>
+        <td>${peso(entry.movement)}</td>
+        <td class="${entry.difference ? 'cash-variance' : ''}">${cashDifference(entry.difference)}</td>
+      </tr>`).join('')}</tbody>
+    </table>` : '<p class="cash-empty">No cash records in this period.</p>'}
+  </section>`;
+}
+
+function cashView(data) {
+  const { cashIn, cashOut, movement, close } = data.cash;
+  const countAction = data.period === 'day'
+    ? action(close.counted === null ? 'Record count' : 'Edit count', 'cash-count', 'edit')
+    : '';
+  return `${pageHeader('Cash', 'Track cash in and out, and compare it with the closing count.', countAction)}
+    ${dateControls(data)}
+    <div class="ledger-metrics">
+      ${metric('cash', 'sky', peso(cashIn), 'Cash sales')}
+      ${metric('expenses', 'coral', peso(cashOut), 'Cash expenses')}
+      ${metric('sales', 'gold', peso(movement), 'Net cash movement')}
+    </div>
+    <div class="cash-grid">
+      ${data.period === 'day' ? drawerPanel(data) : dailyCashPanel(data)}
+      ${cashItemsPanel(data)}
+    </div>`;
+}
+
 function inventoryPanel(data) {
   return `${pageHeader('Inventory', 'Count detergent and Fabcon in doses.', action('Edit counts', 'stock', 'edit'))}
     ${dateControls(data, false)}
@@ -275,6 +349,7 @@ function render() {
   renderNav();
   if (state.view === 'overview') main.innerHTML = overview(data);
   if (state.view === 'sales') main.innerHTML = ledger(data, true);
+  if (state.view === 'cash') main.innerHTML = cashView(data);
   if (state.view === 'expenses') main.innerHTML = ledger(data, false);
   if (state.view === 'inventory') main.innerHTML = inventoryPanel(data);
 }
@@ -334,7 +409,10 @@ function saleLineFields(day, type, line) {
 function saleFields(record) {
   const day = record?.day ?? state.day;
   const lines = record ? record.lines.map((line) => saleLineFields(day, line.type, line)).join('') : saleLineFields(day, 'full');
-  return `${field('Sale date', 'day', day, { type: 'date' })}
+  return `<div class="form-grid">
+    ${field('Sale date', 'day', day, { type: 'date' })}
+    ${selectField('Payment method', 'payment', paymentMethods, record?.payment ?? 'cash')}
+    </div>
     <div id="sale-items">${lines}</div>
     <div class="sale-item-actions">
       <button type="button" class="button secondary" data-action="add-sale-item" data-type="">${icon('plus')}Service</button>
@@ -349,7 +427,18 @@ function expenseFields(record) {
     ${selectField('Category', 'category', Object.fromEntries(expenseCategories.map((category) => [category, category])), record?.category ?? 'Supplies')}
     ${field('Expense date', 'day', record?.day ?? state.day, { type: 'date' })}
     ${field('Amount (₱)', 'amount', record ? record.amount / 100 : '', { min: 0.01, max: 1000000, step: 0.01 })}
+    ${selectField('Payment method', 'payment', paymentMethods, record?.payment ?? 'cash')}
   </div>${notesField('What was it for?', record?.note ?? '')}`;
+}
+
+function cashCountFields(data) {
+  const { opening, counted, movement } = data.cash.close;
+  const money = { max: 1000000, step: 0.01 };
+  return `<p class="form-context cash-count-context">${fullDate(data.day)} · Net cash movement ${peso(movement)}</p>
+    ${field('Opening cash (₱)', 'opening', opening / 100, { ...money, detail: 'Cash in the drawer at the start of the day.' })}
+    ${field('Counted at closing (₱)', 'counted', counted === null ? '' : counted / 100, {
+      ...money, required: false, detail: 'Leave blank if the drawer has yet to be counted.',
+    })}`;
 }
 
 function stockFields(data) {
@@ -417,12 +506,14 @@ function openForm(type, id) {
     sale: record ? 'Edit sale' : 'New sale',
     expense: record ? 'Edit expense' : 'New expense',
     stock: 'Edit inventory counts',
+    'cash-count': 'Daily cash count',
     settings: 'Pricing settings',
   }[type];
   let fields;
   if (type === 'sale') fields = saleFields(record);
   if (type === 'expense') fields = expenseFields(record);
   if (type === 'stock') fields = stockFields(state.data);
+  if (type === 'cash-count') fields = cashCountFields(state.data);
   if (type === 'settings') fields = `
     <div class="settings-prices"><span>Full service <b>₱198</b></span><span>Wash only <b>₱99</b></span><span>Dry + Fold <b>₱119</b></span></div>
     ${field('Shop opening date', 'openingDate', state.data.openingDate, { type: 'date', required: false,
@@ -433,7 +524,7 @@ function openForm(type, id) {
     <div class="dialog-footer">
       ${type === 'sale' ? '<div class="sale-total" aria-live="polite"><span data-sale-cycles></span><strong data-sale-amount></strong></div>' : ''}
       <button type="button" class="button secondary" data-action="close">Cancel</button>
-      <button type="submit" class="button primary">Save ${{ sale: 'sale', expense: 'expense', stock: 'counts', settings: 'settings' }[type]}</button>
+      <button type="submit" class="button primary">Save ${{ sale: 'sale', expense: 'expense', stock: 'counts', 'cash-count': 'count', settings: 'settings' }[type]}</button>
     </div>
     </form>`;
   dialog.setAttribute('aria-labelledby', 'entry-title');
@@ -451,7 +542,7 @@ function toast(message) {
 document.addEventListener('click', (event) => {
   const button = event.target.closest('button');
   if (!button) return;
-  const { action: command, view, period, shift, id } = button.dataset;
+  const { action: command, view, period, shift, id, cashDay } = button.dataset;
   if (view) {
     if (view === state.view) return;
     state.view = view;
@@ -463,6 +554,12 @@ document.addEventListener('click', (event) => {
     state.period = period;
     load();
   }
+  if (cashDay) {
+    state.day = cashDay;
+    state.period = 'day';
+    window.scrollTo(0, 0);
+    load();
+  }
   if (shift && state.data) {
     const anchor = shift === '-1' ? state.data.start : state.data.end;
     state.day = shiftDay(anchor, Number(shift));
@@ -470,7 +567,7 @@ document.addEventListener('click', (event) => {
   }
   if (command === 'close') dialog.close();
   if (command === 'reload') load();
-  if (['sale', 'expense', 'stock', 'settings'].includes(command)) openForm(command, id);
+  if (['sale', 'expense', 'stock', 'cash-count', 'settings'].includes(command)) openForm(command, id);
 });
 
 document.addEventListener('change', (event) => {
@@ -541,7 +638,7 @@ dialog.addEventListener('submit', async (event) => {
   let data;
   if (type === 'sale') {
     endpoint = '/api/sales/' + id;
-    data = { day: raw.day, note: raw.note, lines: Array.from(form.querySelectorAll('[data-sale-line]'), readSaleLine) };
+    data = { day: raw.day, note: raw.note, payment: raw.payment, lines: Array.from(form.querySelectorAll('[data-sale-line]'), readSaleLine) };
   }
   if (type === 'expense') {
     endpoint = '/api/expenses/' + id;
@@ -554,6 +651,10 @@ dialog.addEventListener('submit', async (event) => {
       key, { starting: count(key + 'Starting'), closing: count(key + 'Closing') },
     ]));
   }
+  if (type === 'cash-count') {
+    endpoint = '/api/cash/' + day;
+    data = { opening: cents(raw.opening), counted: raw.counted === '' ? null : cents(raw.counted) };
+  }
   if (type === 'settings') {
     endpoint = '/api/settings';
     data = raw;
@@ -563,7 +664,7 @@ dialog.addEventListener('submit', async (event) => {
   try {
     await api(endpoint, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
     dialog.close();
-    toast({ sale: 'Sale saved', expense: 'Expense saved', stock: 'Inventory counts saved', settings: 'Pricing settings saved' }[type]);
+    toast({ sale: 'Sale saved', expense: 'Expense saved', stock: 'Inventory counts saved', 'cash-count': 'Cash count saved', settings: 'Pricing settings saved' }[type]);
     if (data.day) state.day = data.day;
     await load();
   } catch (error) {

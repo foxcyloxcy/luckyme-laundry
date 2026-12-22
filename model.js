@@ -15,6 +15,7 @@ export const saleItems = {
   fabcon: { label: 'Extra fabcon', wash: 0, dry: 0, supply: 'fabcon' },
 };
 export const expenseCategories = ['Supplies', 'LPG', 'Electricity', 'Water', 'Rent', 'Labor', 'Maintenance', 'Other'];
+export const paymentMethods = { cash: 'Cash', gcash: 'GCash', cashless: 'Other cashless' };
 
 const shopCalendar = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit',

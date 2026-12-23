@@ -1,4 +1,4 @@
-import { dateRange, lineTotals, paymentMethods, reconcile, saleItems, saleTotals, services, shiftDay, shopDate, supplies } from './model.js?v=cash-1';
+import { dateRange, lineTotals, paymentMethods, reconcile, saleItems, salePaid, saleTotals, services, shiftDay, shopDate, supplies } from './model.js?v=payments-1';
 
 const today = shopDate();
 const sales = [];
@@ -42,6 +42,8 @@ function addExamples() {
     const dailySales = [mixedSale, ...[1, 2, 4, 5].map((item) => [orders[item]])].map((lines, item) => ({
       id: `sample-sale-${index}-${item}`, day, lines, note: '', updatedAt: `${day} 0${item + 4}:00:00`,
       payment: item === 3 ? 'gcash' : 'cash',
+      confirmation: item === 3 && index !== 6
+        ? { amount: saleTotals(lines).revenue, reference: `DEMO-GCASH-${index}`, receivedDay: day } : null,
     }));
     sales.push(...dailySales);
     const totals = saleTotals(dailySales.flatMap((sale) => sale.lines));
@@ -71,6 +73,22 @@ function sortedRange(entries, start, end) {
 
 function cycleTotals(receipts) {
   return { ...saleTotals(receipts.flatMap((sale) => sale.lines)), orders: receipts.length };
+}
+
+function paymentReport(receipts) {
+  const methods = Object.entries(paymentMethods).map(([key, label]) => {
+    const salesForMethod = receipts.filter(({ payment = 'cash' }) => payment === key);
+    const received = cycleTotals(salesForMethod.filter(salePaid));
+    const pending = cycleTotals(salesForMethod.filter((sale) => !salePaid(sale)));
+    return { label, received: received.revenue, receivedCount: received.orders, pending: pending.revenue, pendingCount: pending.orders };
+  });
+  return {
+    methods,
+    received: methods.reduce((total, method) => total + method.received, 0),
+    receivedCount: methods.reduce((total, method) => total + method.receivedCount, 0),
+    pending: methods.reduce((total, method) => total + method.pending, 0),
+    pendingCount: methods.reduce((total, method) => total + method.pendingCount, 0),
+  };
 }
 
 function cashFlow(receipts, spending) {
@@ -124,6 +142,7 @@ function report(day, period) {
   return {
     day, period, start, end, dailyWash: dailyTotals.wash, openingDate, inventory, sales: orders, expenses: spending,
     cash: cashReport(day, start, end, orders, spending),
+    payments: paymentReport(orders),
     totals: { ...cycleTotals(orders), expenses: spending.reduce((sum, expense) => sum + expense.amount, 0) },
     trend: Array.from({ length: 7 }, (_, index) => {
       const date = shiftDay(day, index - 6);
@@ -138,6 +157,24 @@ function save(entries, id, data) {
   if (index < 0) entries.push(entry);
   else entries[index] = entry;
   return entry;
+}
+
+function confirmedPayment(id, sale) {
+  if (sale.payment === 'cash' || !sale.confirmation) return null;
+  const { amount, receivedDay } = sale.confirmation;
+  const reference = sale.confirmation.reference.trim();
+  if (!Number.isSafeInteger(amount) || amount !== saleTotals(sale.lines).revenue) {
+    throw new Error('The amount received must match the sale total.');
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(receivedDay) || receivedDay > shopDate()) {
+    throw new Error('Enter the date the payment was received.');
+  }
+  if (sale.payment === 'gcash' && !reference) throw new Error('Enter the GCash reference number.');
+  const normalize = (value) => value.replace(/\s+/g, '').toUpperCase();
+  const duplicate = reference && sales.some((entry) => entry.id !== id && entry.payment === sale.payment
+    && entry.confirmation && normalize(entry.confirmation.reference) === normalize(reference));
+  if (duplicate) throw new Error('That payment reference is already linked to another sale.');
+  return { amount, reference, receivedDay };
 }
 
 export async function demoApi(path, options) {
@@ -162,7 +199,7 @@ export async function demoApi(path, options) {
         throw new Error(`Enter a wash or dry cycle count for ${item.label}.`);
       }
     }
-    return save(sales, id, data);
+    return save(sales, id, { ...data, confirmation: confirmedPayment(id, data) });
   }
   if (resource === 'expenses') {
     if (!data.note.trim()) throw new Error('Enter what the expense was for.');

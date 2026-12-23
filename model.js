@@ -17,6 +17,10 @@ export const saleItems = {
 export const expenseCategories = ['Supplies', 'LPG', 'Electricity', 'Water', 'Rent', 'Labor', 'Maintenance', 'Other'];
 export const paymentMethods = { cash: 'Cash', gcash: 'GCash', cashless: 'Other cashless' };
 
+export function salePaid(sale) {
+  return (sale.payment ?? 'cash') === 'cash' || sale.confirmation != null;
+}
+
 const shopCalendar = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit',
 });

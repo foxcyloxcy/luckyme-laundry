@@ -1,5 +1,5 @@
-import { demoApi as api } from './demo.js?v=cash-1';
-import { expenseCategories, lineTotals, paymentMethods, peso, saleItems, saleTotals, servicePrice, services, shiftDay, shopDate, supplies } from './model.js?v=cash-1';
+import { demoApi as api } from './demo.js?v=payments-1';
+import { expenseCategories, lineTotals, paymentMethods, peso, saleItems, salePaid, saleTotals, servicePrice, services, shiftDay, shopDate, supplies } from './model.js?v=payments-1';
 
 const paths = {
   washer: '<rect x="3" y="2.5" width="18" height="19" rx="3"/><path d="M3 7.5h18M6.5 5h.2m3 0h.2"/><circle cx="12" cy="14" r="4"/><path d="M8.2 14q1.8-1.8 3.8 0t3.8 0"/>',
@@ -31,7 +31,7 @@ const main = document.querySelector('#main');
 const shell = document.querySelector('#shell');
 const dialog = document.querySelector('#entry');
 const notice = document.querySelector('#notice');
-const state = { view: 'overview', day: shopDate(), period: 'day', data: null };
+const state = { view: 'overview', day: shopDate(), period: 'day', data: null, paymentBreakdownOpen: false };
 let requestNumber = 0;
 let noticeTimeout;
 
@@ -171,17 +171,18 @@ function rowMarkup(item, isSale, withDate = true) {
   const title = isSale ? (singleLine ? saleItems[item.lines[0].type].label : `Sale · ${item.lines.length} items`) : escapeHtml(item.note);
   const date = withDate ? shortDate(item.day) + ' · ' : '';
   const payment = paymentMethods[item.payment ?? 'cash'];
+  const paymentStatus = isSale ? (salePaid(item) ? 'Paid' : 'Pending') : '';
   const description = isSale
     ? item.lines.map((line) => `${line.quantity} × ${singleLine ? peso(line.unitPrice) : saleItems[line.type].label}`).join(' · ')
     : item.category;
   const cycles = isSale && totals.loads ? `${totals.wash} wash · ${totals.dry} dry` : '';
   const amount = isSale ? totals.revenue : item.amount;
   const editLabel = [`Edit ${isSale ? 'sale' : 'expense'}`, isSale ? title : item.note,
-    `${date}${payment} · ${description}`, cycles, peso(amount)].filter(Boolean).join(', ');
+    `${date}${payment} · ${description}`, paymentStatus, cycles, peso(amount)].filter(Boolean).join(', ');
   return `<button class="entry-row" data-action="${isSale ? 'sale' : 'expense'}" data-id="${item.id}" aria-label="${escapeHtml(editLabel)}">
     <span class="tile-icon ${isSale ? 'sky' : 'coral'}">${icon(isSale ? 'sales' : 'expenses')}</span>
     <span class="entry-description"><strong>${title}</strong>
-      <span>${date}${payment} · ${description}</span>${cycles ? `<span>${cycles}</span>` : ''}
+      <span>${date}${payment}${paymentStatus ? ` · <b class="payment-status ${paymentStatus === 'Pending' ? 'payment-pending' : ''}">${paymentStatus}</b>` : ''} · ${description}</span>${cycles ? `<span>${cycles}</span>` : ''}
     </span>
     <b class="entry-amount">${isSale ? '' : '−'}${peso(amount)}</b>
     ${icon('right', 'entry-chevron')}
@@ -209,8 +210,8 @@ function overview(data) {
     ${dateControls(data)}
     <div class="overview-summary">
       <section class="sales-hero">
-        <div class="hero-content"><span>${label}</span><strong>${peso(totals.revenue)}</strong>
-          <p>${totals.orders} ${totals.orders === 1 ? 'sale' : 'sales'} <span>·</span> ${totals.loads} ${totals.loads === 1 ? 'load or item' : 'loads and items'}</p>
+        <div class="hero-content"><span>${label} received</span><strong>${peso(data.payments.received)}</strong>
+          <p>${data.payments.receivedCount} paid <span>·</span> ${data.payments.pendingCount} pending</p>
         </div>
         <div class="hero-art" aria-hidden="true"><i></i><i></i><i></i><img class="hero-logo" src="./luckyme-washer.webp" alt="" width="164" height="164"></div>
       </section>
@@ -224,6 +225,21 @@ function overview(data) {
     ${recentActivity(data)}`;
 }
 
+function paymentBreakdown(data) {
+  const { methods, received, receivedCount, pending, pendingCount } = data.payments;
+  const value = (amount, count) => `${peso(amount)}<small>${count} ${count === 1 ? 'sale' : 'sales'}</small>`;
+  return `<details class="panel payment-panel" ${state.paymentBreakdownOpen ? 'open' : ''}>
+    <summary><strong>Payment breakdown</strong><span>${pendingCount} pending · ${peso(pending)}</span></summary>
+    <p class="form-context">${rangeLabel(data)} · by sale date</p>
+    <table class="cash-table payment-table">
+      <thead><tr><th scope="col">Method</th><th scope="col">Received</th><th scope="col">Pending</th></tr></thead>
+      <tbody>${methods.map((method) => `<tr><th scope="row">${method.label}</th>
+        <td>${value(method.received, method.receivedCount)}</td><td>${value(method.pending, method.pendingCount)}</td></tr>`).join('')}</tbody>
+      <tfoot><tr><th scope="row">Total</th><td>${value(received, receivedCount)}</td><td>${value(pending, pendingCount)}</td></tr></tfoot>
+    </table>
+  </details>`;
+}
+
 function ledger(data, isSale) {
   const title = isSale ? 'Sales' : 'Expenses';
   const records = isSale ? data.sales : data.expenses;
@@ -231,9 +247,10 @@ function ledger(data, isSale) {
   return `${pageHeader(title, description, action(isSale ? 'New sale' : 'New expense', isSale ? 'sale' : 'expense'))}
     ${dateControls(data)}
     <div class="ledger-metrics ${isSale ? 'sales-metrics' : 'expense-metrics'}">
-      ${metric(isSale ? 'sales' : 'expenses', isSale ? 'sky' : 'coral', peso(isSale ? data.totals.revenue : data.totals.expenses), isSale ? 'Total sales' : 'Total expenses')}
+      ${metric(isSale ? 'sales' : 'expenses', isSale ? 'sky' : 'coral', peso(isSale ? data.payments.received : data.totals.expenses), isSale ? 'Payments received' : 'Total expenses')}
       ${isSale ? metric('washer', 'sky', data.totals.wash, 'Wash cycles') + metric('dry', 'gold', data.totals.dry, 'Dry cycles') : ''}
     </div>
+    ${isSale ? paymentBreakdown(data) : ''}
     <section class="panel activity-panel">
       <div class="panel-heading"><div><h2>${isSale ? 'Sale records' : 'Expense records'}</h2><p>${rangeLabel(data)}</p></div></div>
       ${records.length ? records.map((item) => rowMarkup(item, isSale, data.period !== 'day')).join('') : `
@@ -271,10 +288,11 @@ function cashItemsPanel(data) {
     ${items.length ? `<table class="cash-table">
       <thead><tr><th scope="col">Item</th><th scope="col">Qty</th><th scope="col">Sales</th></tr></thead>
       <tbody>${items.map((item) => `<tr><th scope="row">${item.label}</th><td>${item.quantity}</td><td>${peso(item.revenue)}</td></tr>`).join('')}</tbody>
-      <tfoot><tr><th scope="row" colspan="2">Total sales</th><td>${peso(totals.revenue)}</td></tr></tfoot>
+      <tfoot><tr><th scope="row" colspan="2">Recorded sales</th><td>${peso(totals.revenue)}</td></tr></tfoot>
     </table>` : '<p class="cash-empty">No sales in this period.</p>'}
     <dl class="drawer-count cashless-totals">
-      <div><dt>Cashless sales</dt><dd>${peso(totals.revenue - cashIn)}</dd></div>
+      <div><dt>Cashless received for these sales</dt><dd>${peso(data.payments.received - cashIn)}</dd></div>
+      <div><dt>Pending payments</dt><dd>${peso(data.payments.pending)}</dd></div>
       <div><dt>Cashless expenses</dt><dd>${peso(totals.expenses - cashOut)}</dd></div>
     </dl>
   </section>`;
@@ -420,7 +438,33 @@ function saleFields(record) {
       <button type="button" class="button secondary" data-action="add-sale-item" data-type="detergent">${icon('plus')}Detergent</button>
       <button type="button" class="button secondary" data-action="add-sale-item" data-type="fabcon">${icon('plus')}Fabcon</button>
     </div>
+    ${paymentConfirmationFields(record?.confirmation)}
     ${notesField('Notes (optional)', record?.note ?? '')}`;
+}
+
+function paymentConfirmationFields(confirmation) {
+  return `<fieldset class="payment-confirmation" hidden><legend>Payment confirmation</legend>
+    <label class="confirm-payment"><input type="checkbox" name="confirmPayment" ${confirmation ? 'checked' : ''}>Confirm funds received</label>
+    <p class="form-context">Match the amount and reference against the receiving account.</p>
+    <div class="payment-confirmation-fields" hidden>
+      ${field('Amount received (₱)', 'receivedAmount', confirmation ? confirmation.amount / 100 : '', { max: 1000000000, step: 0.01 })}
+      <label class="field"><span>Payment reference</span>
+        <input type="text" name="paymentReference" maxlength="64" value="${escapeHtml(confirmation?.reference ?? '')}">
+      </label>
+      ${field('Received date', 'receivedDay', confirmation?.receivedDay ?? shopDate(), { type: 'date' })}
+    </div>
+  </fieldset>`;
+}
+
+function renderPaymentConfirmation(form) {
+  const cashless = form.elements.payment.value !== 'cash';
+  const check = form.elements.confirmPayment;
+  const fields = form.querySelector('.payment-confirmation-fields');
+  check.disabled = !cashless;
+  form.querySelector('.payment-confirmation').hidden = !cashless;
+  fields.hidden = !cashless || !check.checked;
+  for (const input of fields.querySelectorAll('input')) input.disabled = fields.hidden;
+  form.elements.paymentReference.required = form.elements.payment.value === 'gcash';
 }
 
 function expenseFields(record) {
@@ -532,7 +576,11 @@ function openForm(type, id) {
   dialog.setAttribute('aria-labelledby', 'entry-title');
   dialog.showModal();
   fitSheetToViewport();
-  if (type === 'sale') renderSalePreview(dialog.querySelector('form'));
+  if (type === 'sale') {
+    const form = dialog.querySelector('form');
+    renderSalePreview(form);
+    renderPaymentConfirmation(form);
+  }
 }
 
 function fitSheetToViewport() {
@@ -591,6 +639,18 @@ document.addEventListener('change', (event) => {
     load();
   }
   const form = input.closest('form[data-form="sale"]');
+  if (form && input.name === 'payment') {
+    form.elements.confirmPayment.checked = false;
+    form.elements.receivedAmount.value = '';
+    form.elements.paymentReference.value = '';
+    form.elements.receivedDay.value = shopDate();
+    renderPaymentConfirmation(form);
+    return;
+  }
+  if (form && input.name === 'confirmPayment') {
+    renderPaymentConfirmation(form);
+    return;
+  }
   if (!form || !['itemType', 'day'].includes(input.name)) return;
   const day = form.elements.day.value;
   if (!day || !form.elements.day.checkValidity()) return;
@@ -607,6 +667,10 @@ document.addEventListener('change', (event) => {
   }
   renderSalePreview(form);
 });
+
+document.addEventListener('toggle', (event) => {
+  if (event.target.matches('.payment-panel')) state.paymentBreakdownOpen = event.target.open;
+}, true);
 
 dialog.addEventListener('click', (event) => {
   const button = event.target.closest('button');
@@ -652,7 +716,9 @@ dialog.addEventListener('submit', async (event) => {
   let data;
   if (type === 'sale') {
     endpoint = '/api/sales/' + id;
-    data = { day: raw.day, note: raw.note, payment: raw.payment, lines: Array.from(form.querySelectorAll('[data-sale-line]'), readSaleLine) };
+    const confirmation = raw.confirmPayment
+      ? { amount: cents(raw.receivedAmount), reference: raw.paymentReference, receivedDay: raw.receivedDay } : null;
+    data = { day: raw.day, note: raw.note, payment: raw.payment, confirmation, lines: Array.from(form.querySelectorAll('[data-sale-line]'), readSaleLine) };
   }
   if (type === 'expense') {
     endpoint = '/api/expenses/' + id;
@@ -684,6 +750,7 @@ dialog.addEventListener('submit', async (event) => {
   } catch (error) {
     errorNode.textContent = error.message;
     errorNode.hidden = false;
+    errorNode.scrollIntoView({ block: 'nearest' });
   } finally {
     submit.disabled = false;
   }

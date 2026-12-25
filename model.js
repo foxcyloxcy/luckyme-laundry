@@ -1,19 +1,26 @@
 export const services = {
-  full: { label: 'Full service', wash: 1, dry: 1 },
-  wash: { label: 'Wash only', wash: 1, dry: 0, price: 9900 },
+  full: { label: 'Full service', wash: 1, dry: 1, detail: 'Max 7 kg · detergent, fabcon & fold included' },
+  wash: { label: 'Wash only', wash: 1, dry: 0, price: 9900, detail: 'Detergent & fabcon included' },
   dry: { label: 'Dry + Fold only', wash: 0, dry: 1, price: 11900 },
-  jeans: { label: 'Jeans' },
+  jeans: { label: 'Jeans', detail: 'Max 5 kg' },
   comforter: { label: 'Comforter' },
-  bedsheet: { label: 'Bedsheet' },
-  towel: { label: 'Towel' },
+  'comforter-single': { label: 'Comforter · Single', price: 20000, wash: 1, dry: 1 },
+  'comforter-double': { label: 'Comforter · Double', price: 23000, wash: 1, dry: 1 },
+  'comforter-queen': { label: 'Comforter · Queen', price: 26000, wash: 1, dry: 1 },
+  'comforter-king': { label: 'Comforter · King', price: 29000, wash: 1, dry: 1 },
+  bedsheet: { label: 'Bedsheets', detail: 'Max 5 kg' },
+  towel: { label: 'Towels', detail: 'Max 5 kg' },
 };
 
 export const supplies = { detergent: 'Detergent', fabcon: 'Fabcon' };
-export const saleItems = {
-  ...services,
-  detergent: { label: 'Extra detergent', wash: 0, dry: 0, supply: 'detergent' },
-  fabcon: { label: 'Extra fabcon', wash: 0, dry: 0, supply: 'fabcon' },
+export const addOns = {
+  'extra-dry': { label: 'Extra dry', price: 3000, wash: 0, dry: 0, detail: '10 minutes' },
+  'pre-wash': { label: 'Pre-wash', price: 5000, wash: 0, dry: 0 },
+  'stain-treatment': { label: 'Stain treatment', price: 5000, wash: 0, dry: 0, detail: 'Up to 5 pieces' },
+  detergent: { label: 'Extra detergent', menuLabel: 'Premium detergent', wash: 0, dry: 0, supply: 'detergent', detail: 'Price varies by brand' },
+  fabcon: { label: 'Extra fabcon', menuLabel: 'Premium fabcon', wash: 0, dry: 0, supply: 'fabcon', detail: 'Price varies by brand' },
 };
+export const saleItems = { ...services, ...addOns };
 export const expenseCategories = ['Supplies', 'LPG', 'Electricity', 'Water', 'Rent', 'Labor', 'Maintenance', 'Other'];
 export const paymentMethods = { cash: 'Cash', gcash: 'GCash', cashless: 'Other cashless' };
 export const machineShortcuts = Object.fromEntries(['wash', 'dry'].flatMap((type) =>
@@ -55,7 +62,7 @@ export function dateRange(day, period) {
 }
 
 export function servicePrice(service, day, openingDate) {
-  if (service !== 'full') return services[service]?.price;
+  if (service !== 'full') return saleItems[service]?.price;
   const promo = openingDate && day >= openingDate && day < shiftDay(openingDate, 60);
   return promo ? 18800 : 19800;
 }
@@ -72,7 +79,7 @@ export function lineTotals(line) {
     revenue: line.quantity * line.unitPrice,
     wash: item.wash === undefined ? line.wash : item.wash * line.quantity,
     dry: item.dry === undefined ? line.dry : item.dry * line.quantity,
-    loads: item.supply ? 0 : line.quantity,
+    loads: Object.hasOwn(addOns, line.type) ? 0 : line.quantity,
     detergent: item.supply === 'detergent' ? line.quantity : 0,
     fabcon: item.supply === 'fabcon' ? line.quantity : 0,
   };

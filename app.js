@@ -324,11 +324,6 @@ function registerPage() {
             ${quickTile('full', 'quick-full', { suffix: ' · 7 kg' })}
             ${quickTile('wash', 'quick-wash')}
             ${quickTile('dry', 'quick-dry', { label: 'Dry + Fold' })}
-            <select class="quick-load-type" id="quick-load-type" aria-label="Add a load type">
-              <option value="" selected disabled>Loads</option>
-              ${['jeans', 'towel', 'bedsheet'].map((type) =>
-                `<option value="${type}">${saleItems[type].label} · ${saleItems[type].detail}</option>`).join('')}
-            </select>
           </div>
         </section>
         <section class="quick-group quick-group-addons">
@@ -911,11 +906,6 @@ document.addEventListener('click', (event) => {
 
 document.addEventListener('change', (event) => {
   const input = event.target;
-  if (input.id === 'quick-load-type' && input.value) {
-    addQuickItem(input.value);
-    input.value = '';
-    return;
-  }
   if (input.id === 'view-date' && input.value && input.checkValidity()) {
     state.day = input.value;
     load();

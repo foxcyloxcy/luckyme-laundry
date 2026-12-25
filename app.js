@@ -251,22 +251,13 @@ function salesTabs() {
   </div>`;
 }
 
-function quickTile(type, tone, machine = '', showDetails = false) {
+function quickTile(type, tone, { label, suffix = '' } = {}) {
   const price = servicePrice(type, quickSale.day, state.data.openingDate);
   const item = saleItems[type];
-  const label = machineShortcuts[machine]?.label ?? item.menuLabel ?? item.label;
-  return `<button class="quick-tile ${tone}" data-action="quick-add" data-type="${type}" data-machine="${machine}">
-    <strong>${label}</strong><small>${price === undefined ? 'Set price' : peso(price)}</small>
-    ${showDetails && item.detail ? `<small>${item.detail}</small>` : ''}
+  return `<button class="quick-tile ${tone}" data-action="quick-add" data-type="${type}">
+    <strong>${label ?? item.menuLabel ?? item.label}</strong><small>${price === undefined ? 'By brand' : peso(price)}${suffix}</small>
   </button>`;
 }
-
-const serviceMenu = {
-  addons: { label: 'Add-ons', items: Object.keys(addOns) },
-  comforters: { label: 'Comforters', items: ['comforter-single', 'comforter-double', 'comforter-queen', 'comforter-king'] },
-  loads: { label: 'Load types', items: ['jeans', 'towel', 'bedsheet'] },
-  standard: { label: 'Wash & dry', items: ['full', 'wash', 'dry'] },
-};
 
 function itemCount() {
   const units = quickSale.lines.reduce((total, line) => total + line.quantity, 0);
@@ -280,7 +271,7 @@ function quickReceiptDetails() {
   return `<div class="quick-receipt-head"><p>${shortDate(quickSale.day)} · ${itemCount()}</p>
     <strong data-quick-amount>${peso(revenue)}</strong></div>
     ${lines.length ? `<ul class="quick-lines">${lines.map((line, index) => {
-      const label = machineShortcuts[line.machine]?.label ?? saleItems[line.type].label;
+      const label = saleItems[line.type].menuLabel ?? saleItems[line.type].label;
       return `<li><div class="quick-line-label"><strong>${label}</strong>
         <small>${line.unitPrice === null ? 'Price needed' : `${peso(lineTotals(line).revenue)} total`}</small></div>
         <div class="quick-quantity">
@@ -289,7 +280,7 @@ function quickReceiptDetails() {
           <button data-action="quick-step" data-line="${index}" data-step="1" aria-label="Increase ${label}">+</button>
         </div></li>`;
     }).join('')}</ul>`
-      : '<p class="cash-empty quick-empty">Tap a service or machine to add the first item.</p>'}
+      : '<p class="cash-empty quick-empty">Tap an item to start the sale.</p>'}
     <div class="quick-cycle-summary">${wash} wash · ${dry} dry${unpriced ? ' · Price needed' : ''}</div>`;
 }
 
@@ -314,23 +305,39 @@ function registerPage() {
     ${salesTabs()}
     </div>
     <div class="register-layout">
-      <div class="register-catalog">
-        <section class="panel register-panel">
-          <h2>Quick services</h2>
+      <div class="panel register-catalog">
+        <section class="quick-group quick-group-services">
+          <div class="quick-group-heading">
+            <h2>Services</h2>
+            <select class="quick-load-type" id="quick-load-type" aria-label="Add a load type">
+              <option value="" selected disabled>Load types</option>
+              ${['jeans', 'towel', 'bedsheet'].map((type) =>
+                `<option value="${type}">${saleItems[type].label} · ${saleItems[type].detail}</option>`).join('')}
+            </select>
+          </div>
           <div class="quick-grid quick-services">
-            ${quickTile('full', 'quick-full')}
+            ${quickTile('full', 'quick-full', { suffix: ' · 7 kg' })}
             ${quickTile('wash', 'quick-wash')}
-            ${quickTile('dry', 'quick-dry')}
+            ${quickTile('dry', 'quick-dry', { label: 'Dry + Fold' })}
           </div>
         </section>
-        <section class="panel register-panel">
-          <h2>Machine shortcuts</h2>
-          <div class="quick-grid quick-machines">${Object.entries(machineShortcuts).map(([key, machine]) =>
-            quickTile(machine.type, `quick-${machine.type}`, key)).join('')}</div>
+        <section class="quick-group quick-group-addons">
+          <h2>Add-ons</h2>
+          <div class="quick-grid quick-addons">
+            ${quickTile('extra-dry', 'quick-extra', { suffix: ' · 10 min' })}
+            ${quickTile('pre-wash', 'quick-extra')}
+            ${quickTile('stain-treatment', 'quick-extra', { suffix: ' · 5 pcs max' })}
+            ${quickTile('detergent', 'quick-extra')}
+            ${quickTile('fabcon', 'quick-extra')}
+          </div>
         </section>
-        <button class="button secondary service-menu-button" data-action="service-menu" aria-haspopup="dialog">
-          ${icon('plus')} Service menu <span>Add-ons, comforters &amp; more</span>${icon('right')}
-        </button>
+        <section class="quick-group quick-group-comforters">
+          <h2>Comforters</h2>
+          <div class="quick-grid quick-comforters">
+            ${Object.entries({ single: 'Single', double: 'Double', queen: 'Queen', king: 'King' })
+              .map(([size, label]) => quickTile(`comforter-${size}`, 'quick-comforter', { label })).join('')}
+          </div>
+        </section>
       </div>
       <section class="panel quick-receipt" id="quick-receipt">${quickReceipt()}</section>
       <p id="quick-announcement" class="sr-only" role="status"></p>
@@ -344,34 +351,31 @@ function updateQuickReceipt(message) {
     dialog.querySelector('.dialog-body').innerHTML = quickReceiptDetails();
     dialog.querySelector('.dialog-footer').innerHTML = quickPay();
   }
-  if (dialog.open && dialog.dataset.sheet === 'service-menu') {
-    dialog.querySelector('[data-menu-summary]').textContent = `${message}. ${itemCount()} · ${peso(saleTotals(quickSale.lines).revenue)}`;
-  }
 }
 
-function renderServiceMenuGroup(group) {
-  for (const tab of dialog.querySelectorAll('[data-menu-group]')) {
-    tab.setAttribute('aria-pressed', String(tab.dataset.menuGroup === group));
+function addQuickItem(type) {
+  const item = saleItems[type];
+  const existing = quickSale.lines.find((line) => line.type === type);
+  if (existing) {
+    if (existing.quantity >= 999) return;
+    existing.quantity += 1;
+  } else {
+    quickSale.lines.push({ type, quantity: 1, wash: 0, dry: 0,
+      unitPrice: servicePrice(type, quickSale.day, state.data.openingDate) ?? null });
   }
-  dialog.querySelector('.quick-grid').innerHTML = serviceMenu[group].items.map((type) =>
-    quickTile(type, type === 'full' ? 'quick-full' : 'quick-extra', '', true)).join('');
+  updateQuickReceipt(`${item.menuLabel ?? item.label} added`);
 }
 
-function openRegisterSheet(type) {
+function openQuickReceipt() {
   if (dialog.open) return;
-  const isMenu = type === 'service-menu';
-  dialog.dataset.sheet = type;
+  dialog.dataset.sheet = 'register-receipt';
   dialog.innerHTML = `<div class="register-sheet">
-    <div class="dialog-header"><h2 id="entry-title">${isMenu ? 'Service menu' : 'Current sale'}</h2>
+    <div class="dialog-header"><h2 id="entry-title">Current sale</h2>
       <button type="button" class="icon-button" data-action="close" aria-label="Close">${icon('close')}</button>
     </div>
-    ${isMenu ? `<div class="service-menu-tabs" aria-label="Service categories">${Object.entries(serviceMenu).map(([key, group]) =>
-      `<button type="button" data-menu-group="${key}" aria-pressed="false">${group.label}</button>`).join('')}</div>` : ''}
-    <div class="dialog-body">${isMenu ? '<div class="quick-grid"></div>' : quickReceiptDetails()}</div>
-    <div class="dialog-footer">${isMenu ? `<p data-menu-summary role="status">${itemCount()} · ${peso(saleTotals(quickSale.lines).revenue)}</p>
-      <button type="button" class="button primary" data-action="close-menu">Done</button>` : quickPay()}</div>
+    <div class="dialog-body">${quickReceiptDetails()}</div>
+    <div class="dialog-footer">${quickPay()}</div>
     </div>`;
-  if (isMenu) renderServiceMenuGroup('addons');
   dialog.setAttribute('aria-labelledby', 'entry-title');
   dialog.showModal();
   fitSheetToViewport();
@@ -756,7 +760,7 @@ function toast(message) {
 document.addEventListener('click', (event) => {
   const button = event.target.closest('button');
   if (!button) return;
-  const { action: command, view, period, shift, id, cashDay, salesView, type, machine, menuGroup } = button.dataset;
+  const { action: command, view, period, shift, id, cashDay, salesView, type } = button.dataset;
   if (salesView || command === 'register') {
     state.salesView = salesView ?? 'register';
     state.view = 'sales';
@@ -764,23 +768,8 @@ document.addEventListener('click', (event) => {
     load();
     return;
   }
-  if (menuGroup) {
-    renderServiceMenuGroup(menuGroup);
-    return;
-  }
-  if (command === 'service-menu') {
-    openRegisterSheet('service-menu');
-    return;
-  }
   if (command === 'quick-add') {
-    const existing = quickSale.lines.find((line) => line.type === type && line.machine === machine);
-    if (existing) {
-      if (existing.quantity < 999) existing.quantity += 1;
-    } else {
-      quickSale.lines.push({ type, machine, quantity: 1, wash: 0, dry: 0,
-        unitPrice: servicePrice(type, quickSale.day, state.data.openingDate) ?? null });
-    }
-    updateQuickReceipt(`${machineShortcuts[machine]?.label ?? saleItems[type].menuLabel ?? saleItems[type].label} added`);
+    addQuickItem(type);
     return;
   }
   if (command === 'quick-step') {
@@ -801,7 +790,7 @@ document.addEventListener('click', (event) => {
     return;
   }
   if (command === 'quick-view-receipt') {
-    openRegisterSheet('register-receipt');
+    openQuickReceipt();
     return;
   }
   if (view) {
@@ -826,13 +815,18 @@ document.addEventListener('click', (event) => {
     state.day = shiftDay(anchor, Number(shift));
     load();
   }
-  if (command === 'close' || command === 'close-menu') dialog.close();
+  if (command === 'close') dialog.close();
   if (command === 'reload') load();
   if (['sale', 'expense', 'stock', 'cash-count', 'settings'].includes(command)) openForm(command, id);
 });
 
 document.addEventListener('change', (event) => {
   const input = event.target;
+  if (input.id === 'quick-load-type' && input.value) {
+    addQuickItem(input.value);
+    input.value = '';
+    return;
+  }
   if (input.id === 'view-date' && input.value && input.checkValidity()) {
     state.day = input.value;
     load();

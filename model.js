@@ -16,6 +16,11 @@ export const saleItems = {
 };
 export const expenseCategories = ['Supplies', 'LPG', 'Electricity', 'Water', 'Rent', 'Labor', 'Maintenance', 'Other'];
 export const paymentMethods = { cash: 'Cash', gcash: 'GCash', cashless: 'Other cashless' };
+export const machineShortcuts = Object.fromEntries(['wash', 'dry'].flatMap((type) =>
+  [1, 2, 3].map((number) => {
+    const label = type === 'wash' ? 'Washer' : 'Dryer';
+    return [`${type}-${number}`, { type, label: `${label} ${number}` }];
+  })));
 
 export function salePaid(sale) {
   return (sale.payment ?? 'cash') === 'cash' || sale.confirmation != null;

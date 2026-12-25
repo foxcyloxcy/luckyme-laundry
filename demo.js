@@ -1,4 +1,4 @@
-import { dateRange, lineTotals, paymentMethods, reconcile, saleItems, salePaid, saleTotals, services, shiftDay, shopDate, supplies } from './model.js?v=payments-1';
+import { dateRange, lineTotals, machineShortcuts, paymentMethods, reconcile, saleItems, salePaid, saleTotals, services, shiftDay, shopDate, supplies } from './model.js?v=register-1';
 
 const today = shopDate();
 const sales = [];
@@ -191,6 +191,9 @@ export async function demoApi(path, options) {
     if (!Array.isArray(data.lines) || !data.lines.length) throw new Error('Add at least one item to the sale.');
     for (const line of data.lines) {
       if (!Object.hasOwn(saleItems, line.type)) throw new Error('Choose a service or add-on for each item.');
+      if (line.machine && machineShortcuts[line.machine]?.type !== line.type) {
+        throw new Error('The machine shortcut does not match the selected service.');
+      }
       if (!Number.isInteger(line.quantity) || line.quantity < 1 || !Number.isSafeInteger(line.unitPrice) || line.unitPrice < 0) {
         throw new Error('Enter a valid quantity and unit price for each item.');
       }

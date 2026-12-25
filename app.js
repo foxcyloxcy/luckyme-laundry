@@ -1,5 +1,5 @@
-import { demoApi as api } from './demo.js?v=payments-1';
-import { expenseCategories, lineTotals, paymentMethods, peso, saleItems, salePaid, saleTotals, servicePrice, services, shiftDay, shopDate, supplies } from './model.js?v=payments-1';
+import { demoApi as api } from './demo.js?v=register-1';
+import { expenseCategories, lineTotals, machineShortcuts, paymentMethods, peso, saleItems, salePaid, saleTotals, servicePrice, services, shiftDay, shopDate, supplies } from './model.js?v=register-1';
 
 const paths = {
   washer: '<rect x="3" y="2.5" width="18" height="19" rx="3"/><path d="M3 7.5h18M6.5 5h.2m3 0h.2"/><circle cx="12" cy="14" r="4"/><path d="M8.2 14q1.8-1.8 3.8 0t3.8 0"/>',
@@ -31,7 +31,8 @@ const main = document.querySelector('#main');
 const shell = document.querySelector('#shell');
 const dialog = document.querySelector('#entry');
 const notice = document.querySelector('#notice');
-const state = { view: 'overview', day: shopDate(), period: 'day', data: null, paymentBreakdownOpen: false };
+const state = { view: 'overview', day: shopDate(), period: 'day', data: null, paymentBreakdownOpen: false, salesView: 'register' };
+let quickSale = { id: newId(), day: shopDate(), lines: [] };
 let requestNumber = 0;
 let noticeTimeout;
 
@@ -173,7 +174,10 @@ function rowMarkup(item, isSale, withDate = true) {
   const payment = paymentMethods[item.payment ?? 'cash'];
   const paymentStatus = isSale ? (salePaid(item) ? 'Paid' : 'Pending') : '';
   const description = isSale
-    ? item.lines.map((line) => `${line.quantity} × ${singleLine ? peso(line.unitPrice) : saleItems[line.type].label}`).join(' · ')
+    ? item.lines.map((line) => {
+      const machine = machineShortcuts[line.machine]?.label;
+      return `${line.quantity} × ${singleLine ? peso(line.unitPrice) : saleItems[line.type].label}${machine ? ` (${machine})` : ''}`;
+    }).join(' · ')
     : item.category;
   const cycles = isSale && totals.loads ? `${totals.wash} wash · ${totals.dry} dry` : '';
   const amount = isSale ? totals.revenue : item.amount;
@@ -206,7 +210,7 @@ function recentActivity(data) {
 function overview(data) {
   const { totals } = data;
   const label = { day: 'Daily sales', week: 'Weekly sales', month: 'Monthly sales' }[data.period];
-  return `${pageHeader('Shop overview', 'Sales, machine cycles, and daily stock.', action('New sale', 'sale'))}
+  return `${pageHeader('Shop overview', 'Sales, machine cycles, and daily stock.', action('New sale', 'register'))}
     ${dateControls(data)}
     <div class="overview-summary">
       <section class="sales-hero">
@@ -240,11 +244,91 @@ function paymentBreakdown(data) {
   </details>`;
 }
 
+function salesTabs() {
+  return `<div class="sales-tabs" aria-label="Sales views">
+    <button data-sales-view="register" aria-pressed="${state.salesView === 'register'}">Checkout</button>
+    <button data-sales-view="records" aria-pressed="${state.salesView === 'records'}">Sales records</button>
+  </div>`;
+}
+
+function quickTile(type, iconName, tone, machine = '') {
+  const price = servicePrice(type, quickSale.day, state.data.openingDate);
+  const label = machineShortcuts[machine]?.label ?? saleItems[type].label;
+  return `<button class="quick-tile ${tone}" data-action="quick-add" data-type="${type}" data-machine="${machine}">
+    ${icon(iconName)}<span><strong>${label}</strong><small>${price === undefined ? 'Set price' : peso(price)}</small></span>
+  </button>`;
+}
+
+function quickReceipt() {
+  const { lines } = quickSale;
+  const { revenue, wash, dry } = saleTotals(lines);
+  const units = lines.reduce((total, line) => total + line.quantity, 0);
+  const unpriced = lines.some((line) => line.unitPrice === null);
+  return `<div class="quick-receipt-head"><div><h2>Current sale</h2><p>${shortDate(quickSale.day)} · ${units} ${units === 1 ? 'item' : 'items'}</p></div>
+    <strong data-quick-amount>${peso(revenue)}</strong></div>
+    ${lines.length ? `<ul class="quick-lines">${lines.map((line, index) => {
+      const label = machineShortcuts[line.machine]?.label ?? saleItems[line.type].label;
+      return `<li><div class="quick-line-label"><strong>${label}</strong>
+        <small>${line.unitPrice === null ? 'Price needed' : `${peso(lineTotals(line).revenue)} total`}</small></div>
+        <div class="quick-quantity">
+          <button data-action="quick-step" data-line="${index}" data-step="-1" aria-label="${line.quantity === 1 ? 'Remove' : 'Decrease'} ${label}">−</button>
+          <b>${line.quantity}</b>
+          <button data-action="quick-step" data-line="${index}" data-step="1" aria-label="Increase ${label}">+</button>
+        </div></li>`;
+    }).join('')}</ul>`
+      : '<p class="cash-empty quick-empty">Tap a service or machine to add the first item.</p>'}
+    <div class="quick-cycle-summary">${wash} wash · ${dry} dry${unpriced ? ' · Price needed' : ''}</div>
+    <div class="header-actions quick-footer">
+      <button class="quick-mobile-total" data-action="quick-view-receipt" aria-label="View current receipt">
+        <span>${units} ${units === 1 ? 'item' : 'items'}${unpriced ? ' · Subtotal' : ''}</span><strong>${peso(revenue)}</strong>
+      </button>
+      <button class="button primary" data-action="quick-review" ${lines.length ? '' : 'disabled'}>Review &amp; pay ${icon('arrow')}</button>
+    </div>`;
+}
+
+function registerPage() {
+  return `${pageHeader('Sales', 'Add services and review the receipt.')}
+    ${salesTabs()}
+    <div class="register-layout">
+      <div class="register-catalog">
+        <section class="panel register-panel">
+          <h2>Popular services</h2>
+          <div class="quick-grid quick-services">
+            ${quickTile('full', 'washer', 'quick-full')}
+            ${quickTile('wash', 'drop', 'quick-wash')}
+            ${quickTile('dry', 'dry', 'quick-dry')}
+          </div>
+        </section>
+        <section class="panel register-panel">
+          <h2>Machine shortcuts</h2>
+          <div class="quick-grid quick-machines">${Object.entries(machineShortcuts).map(([key, machine]) =>
+            quickTile(machine.type, machine.type === 'wash' ? 'washer' : 'dry', `quick-${machine.type}`, key)).join('')}</div>
+        </section>
+        <section class="panel register-panel">
+          <h2>Add-ons</h2>
+          <div class="quick-grid">${quickTile('detergent', 'drop', 'quick-extra')}${quickTile('fabcon', 'flower', 'quick-extra')}</div>
+        </section>
+        <details class="panel register-panel quick-specialty">
+          <summary>Specialty items</summary>
+          <div class="quick-grid">${['jeans', 'comforter', 'bedsheet', 'towel'].map((type) => quickTile(type, 'washer', 'quick-extra')).join('')}</div>
+        </details>
+      </div>
+      <section class="panel quick-receipt" id="quick-receipt">${quickReceipt()}</section>
+      <p id="quick-announcement" class="sr-only" role="status"></p>
+    </div>`;
+}
+
+function updateQuickReceipt(message) {
+  main.querySelector('#quick-receipt').innerHTML = quickReceipt();
+  main.querySelector('#quick-announcement').textContent = message;
+}
+
 function ledger(data, isSale) {
   const title = isSale ? 'Sales' : 'Expenses';
   const records = isSale ? data.sales : data.expenses;
   const description = isSale ? 'Log laundry services and supply add-ons.' : 'Track day-to-day shop spending.';
-  return `${pageHeader(title, description, action(isSale ? 'New sale' : 'New expense', isSale ? 'sale' : 'expense'))}
+  return `${pageHeader(title, description, action(isSale ? 'New sale' : 'New expense', isSale ? 'register' : 'expense'))}
+    ${isSale ? salesTabs() : ''}
     ${dateControls(data)}
     <div class="ledger-metrics ${isSale ? 'sales-metrics' : 'expense-metrics'}">
       ${metric(isSale ? 'sales' : 'expenses', isSale ? 'sky' : 'coral', peso(isSale ? data.payments.received : data.totals.expenses), isSale ? 'Payments received' : 'Total expenses')}
@@ -367,7 +451,7 @@ function render() {
   if (!data) return;
   renderNav();
   if (state.view === 'overview') main.innerHTML = overview(data);
-  if (state.view === 'sales') main.innerHTML = ledger(data, true);
+  if (state.view === 'sales') main.innerHTML = state.salesView === 'register' ? registerPage() : ledger(data, true);
   if (state.view === 'cash') main.innerHTML = cashView(data);
   if (state.view === 'expenses') main.innerHTML = ledger(data, false);
   if (state.view === 'inventory') main.innerHTML = inventoryPanel(data);
@@ -392,12 +476,14 @@ function selectField(label, name, options, selected) {
 const priceInput = { max: 100000, step: 0.01 };
 const notesField = (label, value) => `<label class="field"><span>${label}</span><textarea name="note" rows="2" maxlength="240">${escapeHtml(value)}</textarea></label>`;
 
-function saleLineFields(day, type, line) {
+function saleLineFields(day, type, line, preservePrice = Boolean(line)) {
   const price = line?.unitPrice ?? servicePrice(type, day, state.data.openingDate);
   const options = (items) => Object.entries(items).map(([value, item]) =>
     `<option value="${value}" ${value === type ? 'selected' : ''}>${item.label}</option>`).join('');
-  return `<fieldset class="sale-item" data-sale-line data-custom-price="${Boolean(line)}">
+  const machine = machineShortcuts[line?.machine]?.type === type ? line.machine : '';
+  return `<fieldset class="sale-item" data-sale-line data-custom-price="${preservePrice}" data-machine="${machine}">
     <legend>Item</legend>
+    <p class="machine-label" ${machine ? '' : 'hidden'}>${machineShortcuts[machine]?.label ?? ''}</p>
     <div class="sale-item-top">
       <label class="field"><span>Service or add-on</span><select name="itemType" required>
         <option value="" disabled ${type === '' ? 'selected' : ''}>Choose an item</option>
@@ -425,19 +511,21 @@ function saleLineFields(day, type, line) {
   </fieldset>`;
 }
 
-function saleFields(record) {
+function saleFields(record, fromCheckout) {
   const day = record?.day ?? state.day;
-  const lines = record ? record.lines.map((line) => saleLineFields(day, line.type, line)).join('') : saleLineFields(day, 'full');
-  return `<div class="form-grid">
-    ${field('Sale date', 'day', day, { type: 'date' })}
-    ${selectField('Payment method', 'payment', paymentMethods, record?.payment ?? 'cash')}
-    </div>
-    <div id="sale-items">${lines}</div>
+  const lines = record ? record.lines.map((line) => saleLineFields(day, line.type, line, !fromCheckout)).join('') : saleLineFields(day, 'full');
+  const editor = `<div id="sale-items">${lines}</div>
     <div class="sale-item-actions">
       <button type="button" class="button secondary" data-action="add-sale-item" data-type="">${icon('plus')}Service</button>
       <button type="button" class="button secondary" data-action="add-sale-item" data-type="detergent">${icon('plus')}Detergent</button>
       <button type="button" class="button secondary" data-action="add-sale-item" data-type="fabcon">${icon('plus')}Fabcon</button>
+    </div>`;
+  const needsDetails = fromCheckout && record.lines.some((line) => line.unitPrice === null || saleItems[line.type].wash === undefined);
+  return `<div class="form-grid">
+    ${field('Sale date', 'day', day, { type: 'date' })}
+    ${selectField('Payment method', 'payment', paymentMethods, record?.payment ?? 'cash')}
     </div>
+    ${fromCheckout ? `<details class="checkout-item-editor" ${needsDetails ? 'open' : ''}><summary>Edit receipt items (${record.lines.length})</summary>${editor}</details>` : editor}
     ${paymentConfirmationFields(record?.confirmation)}
     ${notesField('Notes (optional)', record?.note ?? '')}`;
 }
@@ -509,6 +597,7 @@ function readSaleLine(card) {
     unitPrice: cents(value('itemPrice')),
     wash: Number(value('itemWash')),
     dry: Number(value('itemDry')),
+    ...(card.dataset.machine ? { machine: card.dataset.machine } : {}),
   };
 }
 
@@ -543,12 +632,12 @@ function renderSalePreview(form) {
   form.querySelector('[data-sale-amount]').textContent = peso(totals.revenue);
 }
 
-function openForm(type, id) {
+function openForm(type, id, draft) {
   if (!state.data || dialog.open || main.getAttribute('aria-busy') === 'true') return;
-  const record = id ? (type === 'sale' ? state.data.sales : state.data.expenses).find((row) => row.id === id) : null;
+  const record = draft ?? (id ? (type === 'sale' ? state.data.sales : state.data.expenses).find((row) => row.id === id) : null);
   if (id && !record) return;
   const label = {
-    sale: record ? 'Edit sale' : 'New sale',
+    sale: draft ? 'Review sale' : record ? 'Edit sale' : 'New sale',
     expense: record ? 'Edit expense' : 'New expense',
     stock: 'Edit inventory counts',
     'cash-count': 'Daily cash count',
@@ -556,7 +645,7 @@ function openForm(type, id) {
   }[type];
   dialog.dataset.sheet = type;
   let fields;
-  if (type === 'sale') fields = saleFields(record);
+  if (type === 'sale') fields = saleFields(record, Boolean(draft));
   if (type === 'expense') fields = expenseFields(record);
   if (type === 'stock') fields = stockFields(state.data);
   if (type === 'cash-count') fields = cashCountFields(state.data);
@@ -564,7 +653,7 @@ function openForm(type, id) {
     <div class="settings-prices"><span>Full service <b>₱198</b></span><span>Wash only <b>₱99</b></span><span>Dry + Fold <b>₱119</b></span></div>
     ${field('Shop opening date', 'openingDate', state.data.openingDate, { type: 'date', required: false,
       detail: 'Set the opening date to apply ₱188 full-service pricing for the first 60 days.' })}`;
-  dialog.innerHTML = `<form data-form="${type}" data-id="${record?.id ?? newId()}" data-day="${state.day}">
+  dialog.innerHTML = `<form data-form="${type}" data-id="${record?.id ?? newId()}" data-day="${state.day}" ${draft ? 'data-checkout' : ''}>
     <div class="dialog-header"><h2 id="entry-title">${label}</h2><button type="button" class="icon-button" data-action="close" aria-label="Close">${icon('close')}</button></div>
     <div class="dialog-body">${fields}<p class="form-error" role="alert" hidden></p></div>
     <div class="dialog-footer">
@@ -604,7 +693,44 @@ function toast(message) {
 document.addEventListener('click', (event) => {
   const button = event.target.closest('button');
   if (!button) return;
-  const { action: command, view, period, shift, id, cashDay } = button.dataset;
+  const { action: command, view, period, shift, id, cashDay, salesView, type, machine } = button.dataset;
+  if (salesView || command === 'register') {
+    state.salesView = salesView ?? 'register';
+    state.view = 'sales';
+    window.scrollTo(0, 0);
+    load();
+    return;
+  }
+  if (command === 'quick-add') {
+    const existing = quickSale.lines.find((line) => line.type === type && line.machine === machine);
+    if (existing) {
+      if (existing.quantity < 999) existing.quantity += 1;
+    } else {
+      quickSale.lines.push({ type, machine, quantity: 1, wash: 0, dry: 0,
+        unitPrice: servicePrice(type, quickSale.day, state.data.openingDate) ?? null });
+    }
+    updateQuickReceipt(`${machineShortcuts[machine]?.label ?? saleItems[type].label} added`);
+    return;
+  }
+  if (command === 'quick-step') {
+    const index = Number(button.dataset.line);
+    const line = quickSale.lines[index];
+    line.quantity = Math.min(999, line.quantity + Number(button.dataset.step));
+    if (line.quantity === 0) quickSale.lines.splice(index, 1);
+    updateQuickReceipt('Receipt updated');
+    const focusLine = Math.min(index, quickSale.lines.length - 1);
+    const target = main.querySelector(`[data-line="${focusLine}"][data-step="${button.dataset.step}"]`);
+    (target ?? main.querySelector('[data-action="quick-add"]')).focus({ preventScroll: true });
+    return;
+  }
+  if (command === 'quick-review' && quickSale.lines.length) {
+    openForm('sale', undefined, quickSale);
+    return;
+  }
+  if (command === 'quick-view-receipt') {
+    main.querySelector('#quick-receipt').scrollIntoView({ block: 'start' });
+    return;
+  }
   if (view) {
     if (view === state.view) return;
     state.view = view;
@@ -657,6 +783,8 @@ document.addEventListener('change', (event) => {
   const changedItem = input.closest('[data-sale-line]');
   if (changedItem) {
     changedItem.dataset.customPrice = 'false';
+    changedItem.dataset.machine = '';
+    changedItem.querySelector('.machine-label').hidden = true;
     changedItem.querySelector('[name="itemWash"]').value = 0;
     changedItem.querySelector('[name="itemDry"]').value = 0;
   }
@@ -667,6 +795,11 @@ document.addEventListener('change', (event) => {
   }
   renderSalePreview(form);
 });
+
+dialog.addEventListener('invalid', (event) => {
+  const editor = event.target.closest('.checkout-item-editor');
+  if (editor) editor.open = true;
+}, true);
 
 document.addEventListener('toggle', (event) => {
   if (event.target.matches('.payment-panel')) state.paymentBreakdownOpen = event.target.open;
@@ -743,6 +876,7 @@ dialog.addEventListener('submit', async (event) => {
   errorNode.hidden = true;
   try {
     await api(endpoint, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+    if (form.hasAttribute('data-checkout')) quickSale = { id: newId(), day: shopDate(), lines: [] };
     dialog.close();
     toast({ sale: 'Sale saved', expense: 'Expense saved', stock: 'Inventory counts saved', 'cash-count': 'Cash count saved', settings: 'Pricing settings saved' }[type]);
     if (data.day) state.day = data.day;

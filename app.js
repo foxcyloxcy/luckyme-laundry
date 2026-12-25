@@ -1,5 +1,5 @@
-import { demoApi as api } from './demo.js?v=service-menu-1';
-import { addOns, expenseCategories, lineTotals, machineShortcuts, paymentMethods, peso, saleItems, salePaid, saleTotals, servicePrice, services, shiftDay, shopDate, supplies } from './model.js?v=service-menu-1';
+import { demoApi as api } from './demo.js?v=checkout-supplies-1';
+import { addOns, expenseCategories, lineTotals, machineShortcuts, paymentMethods, peso, saleItems, salePaid, saleTotals, servicePrice, services, shiftDay, shopDate, supplies, supplyOptions } from './model.js?v=checkout-supplies-1';
 
 const paths = {
   washer: '<rect x="3" y="2.5" width="18" height="19" rx="3"/><path d="M3 7.5h18M6.5 5h.2m3 0h.2"/><circle cx="12" cy="14" r="4"/><path d="M8.2 14q1.8-1.8 3.8 0t3.8 0"/>',
@@ -253,14 +253,14 @@ function salesTabs() {
 
 function quickPrice(type) {
   const price = servicePrice(type, quickSale.day, state.data.openingDate);
-  return price === undefined ? 'By brand' : peso(price);
+  return price === undefined ? 'Set price' : peso(price);
 }
 
 function quickTile(type, tone, { label, suffix = '' } = {}) {
   const item = saleItems[type];
   const quantity = quickSale.lines.reduce((total, line) => total + (line.type === type ? line.quantity : 0), 0);
   return `<button class="quick-tile ${tone}" data-action="quick-add" data-type="${type}" ${quantity ? 'data-selected' : ''}>
-    <strong>${label ?? item.menuLabel ?? item.label}</strong><small><span data-quick-price>${quickPrice(type)}</span>${suffix}</small>
+    <strong>${label ?? item.label}</strong><small><span data-quick-price>${quickPrice(type)}</span>${suffix}</small>
     <span class="quick-badge" ${quantity ? '' : 'hidden'}>${quantity ? `×${quantity}` : ''}</span>
   </button>`;
 }
@@ -270,6 +270,16 @@ function itemCount() {
   return `${units} ${units === 1 ? 'item' : 'items'}`;
 }
 
+function quickQuantityControls(line, index) {
+  const { label } = saleItems[line.type];
+  const decrease = line.quantity === 1 ? 'Remove' : 'Decrease';
+  return `<div class="quick-quantity">
+    <button type="button" data-action="quick-step" data-line="${index}" data-step="-1" aria-label="${decrease} ${label}">−</button>
+    <b aria-label="Quantity ${line.quantity}">${line.quantity}</b>
+    <button type="button" data-action="quick-step" data-line="${index}" data-step="1" aria-label="Increase ${label}" ${line.quantity >= 999 ? 'disabled' : ''}>+</button>
+  </div>`;
+}
+
 function quickReceiptDetails() {
   const { lines } = quickSale;
   const { revenue, wash, dry } = saleTotals(lines);
@@ -277,14 +287,10 @@ function quickReceiptDetails() {
   return `<div class="quick-receipt-head"><p>${shortDate(quickSale.day)} · ${itemCount()}</p>
     <strong data-quick-amount>${peso(revenue)}</strong></div>
     ${lines.length ? `<ul class="quick-lines">${lines.map((line, index) => {
-      const label = saleItems[line.type].menuLabel ?? saleItems[line.type].label;
+      const { label } = saleItems[line.type];
       return `<li><div class="quick-line-label"><strong>${label}</strong>
         <small>${line.unitPrice === null ? 'Price needed' : `${peso(lineTotals(line).revenue)} total`}</small></div>
-        <div class="quick-quantity">
-          <button data-action="quick-step" data-line="${index}" data-step="-1" aria-label="${line.quantity === 1 ? 'Remove' : 'Decrease'} ${label}">−</button>
-          <b>${line.quantity}</b>
-          <button data-action="quick-step" data-line="${index}" data-step="1" aria-label="Increase ${label}">+</button>
-        </div></li>`;
+        ${quickQuantityControls(line, index)}</li>`;
     }).join('')}</ul>`
       : '<p class="cash-empty quick-empty">Tap an item to start the sale.</p>'}
     <div class="quick-cycle-summary">${wash} wash · ${dry} dry${unpriced ? ' · Price needed' : ''}</div>`;
@@ -313,18 +319,16 @@ function registerPage() {
     <div class="register-layout">
       <div class="panel register-catalog">
         <section class="quick-group quick-group-services">
-          <div class="quick-group-heading">
-            <h2>Services</h2>
-            <select class="quick-load-type" id="quick-load-type" aria-label="Add a load type">
-              <option value="" selected disabled>Load types</option>
-              ${['jeans', 'towel', 'bedsheet'].map((type) =>
-                `<option value="${type}">${saleItems[type].label} · ${saleItems[type].detail}</option>`).join('')}
-            </select>
-          </div>
+          <h2>Services</h2>
           <div class="quick-grid quick-services">
             ${quickTile('full', 'quick-full', { suffix: ' · 7 kg' })}
             ${quickTile('wash', 'quick-wash')}
             ${quickTile('dry', 'quick-dry', { label: 'Dry + Fold' })}
+            <select class="quick-load-type" id="quick-load-type" aria-label="Add a load type">
+              <option value="" selected disabled>Loads</option>
+              ${['jeans', 'towel', 'bedsheet'].map((type) =>
+                `<option value="${type}">${saleItems[type].label} · ${saleItems[type].detail}</option>`).join('')}
+            </select>
           </div>
         </section>
         <section class="quick-group quick-group-addons">
@@ -333,8 +337,6 @@ function registerPage() {
             ${quickTile('extra-dry', 'quick-extra', { suffix: ' · 10 min' })}
             ${quickTile('pre-wash', 'quick-extra')}
             ${quickTile('stain-treatment', 'quick-extra', { suffix: ' · 5 pcs max' })}
-            ${quickTile('detergent', 'quick-extra')}
-            ${quickTile('fabcon', 'quick-extra')}
           </div>
         </section>
         <section class="quick-group quick-group-comforters">
@@ -344,6 +346,13 @@ function registerPage() {
               .map(([size, label]) => quickTile(`comforter-${size}`, 'quick-comforter', { label })).join('')}
           </div>
         </section>
+        ${Object.entries(supplyOptions).map(([supply, items]) => `
+          <section class="quick-group quick-group-${supply}">
+            <h2>${supplies[supply]}</h2>
+            <div class="quick-grid quick-supplies">
+              ${Object.keys(items).map((type) => quickTile(type, `quick-${supply}`)).join('')}
+            </div>
+          </section>`).join('')}
       </div>
       <section class="panel quick-receipt" id="quick-receipt">${quickReceipt()}</section>
       <p id="quick-announcement" class="sr-only" role="status"></p>
@@ -375,14 +384,14 @@ function updateQuickReceipt(message) {
 function addQuickItem(type) {
   const item = saleItems[type];
   const unitPrice = servicePrice(type, quickSale.day, state.data.openingDate) ?? null;
-  const existing = quickSale.lines.find((line) => line.type === type && line.unitPrice === unitPrice && !line.customPrice);
+  const existing = quickSale.lines.find((line) => line.type === type && line.unitPrice === unitPrice);
   if (existing) {
     if (existing.quantity >= 999) return;
     existing.quantity += 1;
   } else {
     quickSale.lines.push({ type, quantity: 1, wash: 0, dry: 0, unitPrice });
   }
-  updateQuickReceipt(`${item.menuLabel ?? item.label} added`);
+  updateQuickReceipt(`${item.label} added`);
 }
 
 function openQuickReceipt() {
@@ -553,12 +562,12 @@ function selectField(label, name, options, selected) {
 const priceInput = { max: 100000, step: 0.01 };
 const notesField = (label, value) => `<label class="field"><span>${label}</span><textarea name="note" rows="2" maxlength="240">${escapeHtml(value)}</textarea></label>`;
 
-function saleLineFields(day, type, line, preservePrice = Boolean(line)) {
+function saleLineFields(day, type, line) {
   const price = line ? line.unitPrice : servicePrice(type, day, state.data.openingDate);
-  const options = (items) => Object.entries(items).filter(([value]) => value !== 'comforter' || type === 'comforter').map(([value, item]) =>
+  const options = (items) => Object.entries(items).filter(([value, item]) => value === type || (!item.legacy && value !== 'comforter')).map(([value, item]) =>
     `<option value="${value}" ${value === type ? 'selected' : ''}>${item.label}</option>`).join('');
   const machine = machineShortcuts[line?.machine]?.type === type ? line.machine : '';
-  return `<fieldset class="sale-item" data-sale-line data-custom-price="${preservePrice}" data-machine="${machine}" data-draft-quantity="${line?.quantity ?? 1}">
+  return `<fieldset class="sale-item" data-sale-line data-custom-price="${Boolean(line)}" data-machine="${machine}">
     <legend>Item</legend>
     <p class="machine-label" ${machine ? '' : 'hidden'}>${machineShortcuts[machine]?.label ?? ''}</p>
     <div class="sale-item-top">
@@ -589,24 +598,24 @@ function saleLineFields(day, type, line, preservePrice = Boolean(line)) {
   </fieldset>`;
 }
 
-function saleFields(record, fromCheckout) {
+function saleFields(record) {
   const day = record?.day ?? state.day;
-  const lines = record ? record.lines.map((line) =>
-    saleLineFields(day, line.type, line, !fromCheckout || Boolean(line.customPrice))).join('') : saleLineFields(day, 'full');
-  const editor = `<div id="sale-items">${lines}</div>
-    <div class="sale-item-actions">
-      <button type="button" class="button secondary" data-action="add-sale-item" data-type="">${icon('plus')}Service</button>
-      <button type="button" class="button secondary" data-action="add-sale-item" data-type="detergent">${icon('plus')}Detergent</button>
-      <button type="button" class="button secondary" data-action="add-sale-item" data-type="fabcon">${icon('plus')}Fabcon</button>
-    </div>`;
-  const saleDate = field('Sale date', 'day', day, { type: 'date' });
-  const notes = notesField('Notes (optional)', record?.note ?? '');
+  const lines = record ? record.lines.map((line) => saleLineFields(day, line.type, line)).join('') : saleLineFields(day, 'full');
   const payment = record?.payment ?? 'cash';
-  const confirmation = paymentConfirmationFields(record?.confirmation);
-  if (!fromCheckout) {
-    return `<div class="form-grid">${saleDate}${selectField('Payment method', 'payment', paymentMethods, payment)}</div>
-      ${editor}${confirmation}${notes}`;
-  }
+  return `<div class="form-grid">
+      ${field('Sale date', 'day', day, { type: 'date' })}
+      ${selectField('Payment method', 'payment', paymentMethods, payment)}
+    </div>
+    <div id="sale-items">${lines}</div>
+    <div class="sale-item-actions">
+      <button type="button" class="button secondary" data-action="add-sale-item">${icon('plus')}Add item</button>
+    </div>
+    ${paymentConfirmationFields(record?.confirmation)}
+    ${notesField('Notes (optional)', record?.note ?? '')}`;
+}
+
+function checkoutFields(record) {
+  const payment = record?.payment ?? 'cash';
   return `<section class="checkout-order" aria-labelledby="checkout-order-title">
       <div class="checkout-order-heading"><h3 id="checkout-order-title">Order</h3><span data-checkout-count></span></div>
       <ul data-checkout-lines class="checkout-lines"></ul>
@@ -617,9 +626,11 @@ function saleFields(record, fromCheckout) {
       <div class="checkout-payment-options">${Object.entries(paymentMethods).map(([key, label]) =>
         `<label><input type="radio" name="payment" value="${key}" ${payment === key ? 'checked' : ''}><span>${label}</span></label>`).join('')}</div>
     </fieldset>
-    ${confirmation}
-    <details class="checkout-item-editor"><summary>Edit items</summary>${editor}</details>
-    <details class="checkout-sale-details"><summary>Sale date and notes</summary><div class="checkout-details-fields">${saleDate}${notes}</div></details>`;
+    ${paymentConfirmationFields(record?.confirmation)}
+    <details class="checkout-sale-details"><summary>Sale date and notes</summary><div class="checkout-details-fields">
+      ${field('Sale date', 'day', record.day, { type: 'date' })}
+      ${notesField('Notes (optional)', record?.note ?? '')}
+    </div></details>`;
 }
 
 function paymentConfirmationFields(confirmation) {
@@ -695,7 +706,6 @@ function readSaleLine(card) {
 
 function renderSalePreview(form) {
   const cards = Array.from(form.querySelectorAll('[data-sale-line]'));
-  const fromCheckout = form.hasAttribute('data-checkout');
   const lines = cards.map((card, index) => {
     const line = readSaleLine(card);
     const item = saleItems[line.type];
@@ -703,7 +713,7 @@ function renderSalePreview(form) {
     const name = `Item ${index + 1}`;
     card.querySelector('legend').textContent = name;
     remove.setAttribute('aria-label', `Remove item ${index + 1}`);
-    remove.hidden = !fromCheckout && cards.length === 1;
+    remove.hidden = cards.length === 1;
     const quantityLabel = item?.supply ? 'Doses' : 'Quantity';
     card.querySelector('[data-quantity-label]').textContent = quantityLabel;
     card.querySelector('[name="itemQuantity"]').setAttribute('aria-label', quantityLabel);
@@ -723,57 +733,44 @@ function renderSalePreview(form) {
     }
     return line;
   });
-  const totals = saleTotals(lines.filter((line) => line.type));
+  renderSaleTotal(form, lines.filter((line) => line.type));
+}
+
+function renderSaleTotal(form, lines) {
+  const totals = saleTotals(lines);
   form.querySelector('[data-sale-cycles]').textContent = `${totals.wash} wash · ${totals.dry} dry`;
   form.querySelector('[data-sale-amount]').textContent = peso(totals.revenue);
-  if (fromCheckout) {
-    renderCheckoutOrder(form, cards, lines);
-    syncCheckoutItems(form, cards, lines);
-  }
 }
 
-function syncCheckoutItems(form, cards, lines) {
-  const date = form.elements.day;
-  if (date.validity.valid) quickSale.day = date.value;
-  quickSale.lines = lines.flatMap((line, index) => {
-    if (!line.type) return [];
-    const card = cards[index];
-    const quantity = card.querySelector('[name="itemQuantity"]');
-    const price = card.querySelector('[name="itemPrice"]');
-    const wash = card.querySelector('[name="itemWash"]');
-    const dry = card.querySelector('[name="itemDry"]');
-    if (quantity.validity.valid) card.dataset.draftQuantity = quantity.value;
-    return [{
-      ...line,
-      quantity: Number(card.dataset.draftQuantity),
-      unitPrice: price.validity.valid ? line.unitPrice : null,
-      wash: wash.validity.valid ? line.wash : 0,
-      dry: dry.validity.valid ? line.dry : 0,
-      customPrice: card.dataset.customPrice === 'true',
-    }];
-  });
-  updateQuickReceipt();
+function renderCheckoutTotal(form) {
+  const { lines } = quickSale;
+  form.querySelector('[data-checkout-count]').textContent = itemCount();
+  form.querySelector('[data-checkout-empty]').hidden = lines.length > 0;
+  form.querySelector('[type="submit"]').disabled = !lines.length || form.hasAttribute('aria-busy');
+  form.querySelector('[data-checkout-total-label]').textContent = lines.some((line) => line.unitPrice === null) ? 'Subtotal' : 'Total';
+  renderSaleTotal(form, lines);
 }
 
-function renderCheckoutOrder(form, cards, lines) {
-  const units = lines.reduce((total, line) => total + line.quantity, 0);
-  const missingPrice = cards.some((card) => card.querySelector('[name="itemPrice"]').value === '');
-  form.querySelector('[data-checkout-count]').textContent = `${units} ${units === 1 ? 'item' : 'items'}`;
-  form.querySelector('[data-checkout-empty]').hidden = cards.length > 0;
-  form.querySelector('[type="submit"]').disabled = !cards.length || form.hasAttribute('aria-busy');
-  form.querySelector('[data-checkout-total-label]').textContent = missingPrice ? 'Subtotal' : 'Total';
-  form.querySelector('[data-checkout-lines]').innerHTML = lines.map((line, index) => {
+function renderCheckoutOrder(form) {
+  const list = form.querySelector('[data-checkout-lines]');
+  const scrollTop = list.scrollTop;
+  list.innerHTML = quickSale.lines.map((line, index) => {
     const item = saleItems[line.type];
-    const label = machineShortcuts[line.machine]?.label ?? item?.menuLabel ?? item?.label ?? 'Choose an item';
-    const hasPrice = item && cards[index].querySelector('[name="itemPrice"]').value !== '';
-    const needsCycles = item && item.wash === undefined && !line.wash && !line.dry;
-    const missingField = !item ? 'itemType' : !hasPrice ? 'itemPrice' : needsCycles ? 'itemWash' : '';
-    const editLabel = { itemType: 'Choose item', itemPrice: 'Set price', itemWash: 'Set cycles' }[missingField];
-    return `<li><span class="checkout-line-quantity">×${line.quantity}</span>
-      <span class="checkout-line-name"><strong>${label}</strong>${hasPrice && line.quantity > 1 ? `<small>${peso(line.unitPrice)} each</small>` : ''}</span>
-      <span class="checkout-line-end">${hasPrice ? `<strong>${peso(lineTotals(line).revenue)}</strong>` : ''}
-        ${missingField ? `<button type="button" class="checkout-line-edit" data-checkout-line="${index}" data-checkout-field="${missingField}" aria-label="${editLabel} for ${label}">${editLabel}</button>` : ''}</span></li>`;
+    const customPrice = servicePrice(line.type, quickSale.day, state.data.openingDate) === undefined;
+    const cycles = item.wash === undefined;
+    return `<li data-checkout-line="${index}">
+      <span class="checkout-line-name"><strong>${item.label}</strong>
+        <small data-checkout-unit>${line.unitPrice === null ? 'Price needed' : `${peso(line.unitPrice)} each`}</small></span>
+      ${quickQuantityControls(line, index)}
+      <strong class="checkout-line-end" data-checkout-price>${line.unitPrice === null ? '—' : peso(lineTotals(line).revenue)}</strong>
+      ${customPrice || cycles ? `<div class="checkout-line-fields">
+        ${customPrice ? field('Unit price (₱)', 'unitPrice', line.unitPrice === null ? '' : line.unitPrice / 100, priceInput) : ''}
+        ${cycles ? `${field('Wash cycles', 'wash', line.wash)}${field('Dry cycles', 'dry', line.dry)}` : ''}
+      </div>` : ''}
+    </li>`;
   }).join('');
+  list.scrollTop = scrollTop;
+  renderCheckoutTotal(form);
 }
 
 function openForm(type, id, draft) {
@@ -789,7 +786,7 @@ function openForm(type, id, draft) {
   }[type];
   dialog.dataset.sheet = draft ? 'checkout' : type;
   let fields;
-  if (type === 'sale') fields = saleFields(record, Boolean(draft));
+  if (type === 'sale') fields = draft ? checkoutFields(draft) : saleFields(record);
   if (type === 'expense') fields = expenseFields(record);
   if (type === 'stock') fields = stockFields(state.data);
   if (type === 'cash-count') fields = cashCountFields(state.data);
@@ -812,7 +809,8 @@ function openForm(type, id, draft) {
   fitSheetToViewport();
   if (type === 'sale') {
     const form = dialog.querySelector('form');
-    renderSalePreview(form);
+    if (draft) renderCheckoutOrder(form);
+    else renderSalePreview(form);
     renderPaymentConfirmation(form);
   }
 }
@@ -861,14 +859,17 @@ document.addEventListener('click', (event) => {
     return;
   }
   if (command === 'quick-step') {
+    if (button.closest('form[aria-busy="true"]')) return;
     const index = Number(button.dataset.line);
     const line = quickSale.lines[index];
     line.quantity = Math.min(999, line.quantity + Number(button.dataset.step));
     if (line.quantity === 0) quickSale.lines.splice(index, 1);
     updateQuickReceipt('Receipt updated');
+    if (dialog.open && dialog.dataset.sheet === 'checkout') renderCheckoutOrder(button.closest('form'));
     const focusLine = Math.min(index, quickSale.lines.length - 1);
     const receipt = dialog.open ? dialog : main;
-    const target = receipt.querySelector(`[data-line="${focusLine}"][data-step="${button.dataset.step}"]`);
+    const target = receipt.querySelector(`[data-line="${focusLine}"][data-step="${button.dataset.step}"]:enabled`)
+      ?? receipt.querySelector(`[data-line="${focusLine}"]:enabled`);
     (target ?? receipt.querySelector(dialog.open ? '[data-action="close"]' : '[data-action="quick-add"]')).focus({ preventScroll: true });
     return;
   }
@@ -935,6 +936,15 @@ document.addEventListener('change', (event) => {
   if (!form || !['itemType', 'day'].includes(input.name)) return;
   const day = form.elements.day.value;
   if (!day || !form.elements.day.checkValidity()) return;
+  if (form.hasAttribute('data-checkout')) {
+    quickSale.day = day;
+    for (const line of quickSale.lines) {
+      line.unitPrice = servicePrice(line.type, day, state.data.openingDate) ?? line.unitPrice;
+    }
+    updateQuickReceipt();
+    renderCheckoutOrder(form);
+    return;
+  }
   const changedItem = input.closest('[data-sale-line]');
   if (changedItem) {
     changedItem.dataset.customPrice = 'false';
@@ -952,7 +962,7 @@ document.addEventListener('change', (event) => {
 });
 
 dialog.addEventListener('invalid', (event) => {
-  const disclosure = event.target.closest('.checkout-item-editor, .checkout-sale-details');
+  const disclosure = event.target.closest('.checkout-sale-details');
   if (disclosure) disclosure.open = true;
 }, true);
 
@@ -962,25 +972,18 @@ document.addEventListener('toggle', (event) => {
 
 dialog.addEventListener('click', (event) => {
   const button = event.target.closest('button');
-  const form = button?.closest('form[data-form="sale"]');
+  const form = button?.closest('form[data-form="sale"]:not([data-checkout])');
   if (!form) return;
   const list = form.querySelector('#sale-items');
-  const { action, type, quantityStep, checkoutLine, checkoutField } = button.dataset;
-  if (checkoutField) {
-    form.querySelector('.checkout-item-editor').open = true;
-    list.children[Number(checkoutLine)].querySelector(`[name="${checkoutField}"]`).focus();
-    return;
-  }
+  const { action, quantityStep } = button.dataset;
   if (action === 'add-sale-item') {
-    list.insertAdjacentHTML('beforeend', saleLineFields(form.elements.day.value || state.day, type));
-    const newLine = list.lastElementChild;
-    newLine.querySelector(type ? '[name="itemPrice"]' : '[name="itemType"]').focus();
-  } else if (action === 'remove-sale-item' && (form.hasAttribute('data-checkout') || list.childElementCount > 1)) {
+    list.insertAdjacentHTML('beforeend', saleLineFields(form.elements.day.value || state.day, ''));
+    list.lastElementChild.querySelector('[name="itemType"]').focus();
+  } else if (action === 'remove-sale-item' && list.childElementCount > 1) {
     const card = button.closest('[data-sale-line]');
     const focusCard = card.nextElementSibling ?? card.previousElementSibling;
     card.remove();
-    const target = focusCard?.querySelector('[name="itemType"]') ?? form.querySelector('[data-action="add-sale-item"]');
-    target.focus();
+    focusCard.querySelector('[name="itemType"]').focus();
   } else if (quantityStep) {
     const input = button.closest('.quantity-stepper').querySelector('input');
     const next = Number(input.value) + Number(quantityStep);
@@ -992,7 +995,22 @@ dialog.addEventListener('click', (event) => {
 });
 
 dialog.addEventListener('input', (event) => {
-  const card = event.target.closest('[data-sale-line]');
+  const input = event.target;
+  const orderRow = input.closest('[data-checkout-line]');
+  if (orderRow) {
+    const line = quickSale.lines[Number(orderRow.dataset.checkoutLine)];
+    if (input.name === 'unitPrice') {
+      line.unitPrice = input.validity.valid ? cents(input.value) : null;
+      orderRow.querySelector('[data-checkout-unit]').textContent = line.unitPrice === null ? 'Price needed' : `${peso(line.unitPrice)} each`;
+      orderRow.querySelector('[data-checkout-price]').textContent = line.unitPrice === null ? '—' : peso(lineTotals(line).revenue);
+    } else {
+      line[input.name] = input.validity.valid ? Number(input.value) : 0;
+    }
+    updateQuickReceipt();
+    renderCheckoutTotal(input.form);
+    return;
+  }
+  const card = input.closest('[data-sale-line]');
   if (!card) return;
   if (event.target.name === 'itemPrice') card.dataset.customPrice = 'true';
   renderSalePreview(card.closest('form'));
@@ -1012,7 +1030,8 @@ dialog.addEventListener('submit', async (event) => {
     endpoint = '/api/sales/' + id;
     const confirmation = raw.confirmPayment
       ? { amount: cents(raw.receivedAmount), reference: raw.paymentReference, receivedDay: raw.receivedDay } : null;
-    data = { day: raw.day, note: raw.note, payment: raw.payment, confirmation, lines: Array.from(form.querySelectorAll('[data-sale-line]'), readSaleLine) };
+    const lines = form.hasAttribute('data-checkout') ? quickSale.lines : Array.from(form.querySelectorAll('[data-sale-line]'), readSaleLine);
+    data = { day: raw.day, note: raw.note, payment: raw.payment, confirmation, lines };
   }
   if (type === 'expense') {
     endpoint = '/api/expenses/' + id;
@@ -1049,7 +1068,7 @@ dialog.addEventListener('submit', async (event) => {
     errorNode.scrollIntoView({ block: 'nearest' });
   } finally {
     form.removeAttribute('aria-busy');
-    submit.disabled = form.hasAttribute('data-checkout') && !form.querySelector('[data-sale-line]');
+    submit.disabled = form.hasAttribute('data-checkout') && !quickSale.lines.length;
   }
 });
 

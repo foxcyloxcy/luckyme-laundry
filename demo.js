@@ -1,4 +1,4 @@
-import { dateRange, lineTotals, machineShortcuts, paymentMethods, reconcile, saleItems, salePaid, saleTotals, services, shiftDay, shopDate, supplies } from './model.js?v=service-menu-1';
+import { dateRange, lineTotals, machineShortcuts, paymentMethods, reconcile, saleItems, salePaid, saleTotals, services, shiftDay, shopDate, supplies } from './model.js?v=checkout-supplies-1';
 
 const today = shopDate();
 const sales = [];

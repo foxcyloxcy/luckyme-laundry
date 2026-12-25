@@ -13,12 +13,28 @@ export const services = {
 };
 
 export const supplies = { detergent: 'Detergent', fabcon: 'Fabcon' };
+export const supplyOptions = {
+  detergent: {
+    'detergent-breeze': { label: 'Breeze', price: 2300 },
+    'detergent-surf': { label: 'Surf', price: 1500 },
+    'detergent-tide': { label: 'Tide', price: 2000 },
+    'detergent-ariel': { label: 'Ariel', price: 2000 },
+  },
+  fabcon: {
+    'fabcon-downy-antibac': { label: 'Downy Antibac', price: 1500 },
+    'fabcon-downy-passion': { label: 'Downy Passion', price: 2000 },
+    'fabcon-champion-antibac': { label: 'Champion Antibac', price: 1500 },
+  },
+};
+
 export const addOns = {
   'extra-dry': { label: 'Extra dry', price: 3000, wash: 0, dry: 0, detail: '10 minutes' },
   'pre-wash': { label: 'Pre-wash', price: 5000, wash: 0, dry: 0 },
   'stain-treatment': { label: 'Stain treatment', price: 5000, wash: 0, dry: 0, detail: 'Up to 5 pieces' },
-  detergent: { label: 'Extra detergent', menuLabel: 'Premium detergent', wash: 0, dry: 0, supply: 'detergent', detail: 'Price varies by brand' },
-  fabcon: { label: 'Extra fabcon', menuLabel: 'Premium fabcon', wash: 0, dry: 0, supply: 'fabcon', detail: 'Price varies by brand' },
+  detergent: { label: 'Extra detergent', wash: 0, dry: 0, supply: 'detergent', legacy: true },
+  fabcon: { label: 'Extra fabcon', wash: 0, dry: 0, supply: 'fabcon', legacy: true },
+  ...Object.fromEntries(Object.entries(supplyOptions).flatMap(([supply, entries]) =>
+    Object.entries(entries).map(([key, item]) => [key, { ...item, wash: 0, dry: 0, supply }]))),
 };
 export const saleItems = { ...services, ...addOns };
 export const expenseCategories = ['Supplies', 'LPG', 'Electricity', 'Water', 'Rent', 'Labor', 'Maintenance', 'Other'];

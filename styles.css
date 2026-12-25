@@ -280,7 +280,7 @@ main { max-width: 1400px; margin: 0 auto; padding: 22px 16px calc(88px + env(saf
 .quick-addons .quick-tile { grid-column: span 2; }
 .quick-addons .quick-tile:nth-child(n + 4) { grid-column: span 3; }
 .quick-tile {
-  display: flex; flex-direction: column; justify-content: center; min-width: 0; min-height: 52px;
+  position: relative; display: flex; flex-direction: column; justify-content: center; min-width: 0; min-height: 52px;
   padding: 6px; text-align: center;
   background: #f0f6fb; border: 1px solid #d4e4ef; border-radius: 10px; color: var(--navy);
 }
@@ -294,6 +294,14 @@ main { max-width: 1400px; margin: 0 auto; padding: 22px 16px calc(88px + env(saf
 .quick-dry { background: #fff5d6; border-color: #edddb0; }
 .quick-extra { background: #f8f4ee; border-color: #ebe0d2; }
 .quick-comforter { background: #edf5ff; border-color: #d1e4fa; }
+.quick-tile[data-selected] { border-color: var(--blue); box-shadow: inset 0 0 0 1px var(--blue); }
+.quick-full[data-selected] { border-color: var(--yellow); box-shadow: inset 0 0 0 1px var(--yellow); }
+.quick-badge {
+  position: absolute; top: -7px; right: 4px; min-width: 21px; padding: 1px 5px;
+  border: 1px solid var(--paper); border-radius: 20px; background: var(--navy); color: #fff;
+  font-size: 10px; font-weight: 800; line-height: 1.15;
+}
+.quick-full .quick-badge { background: var(--yellow); color: var(--ink); }
 .register-sheet { display: flex; flex-direction: column; max-height: min(calc(100dvh - 26px), 758px); }
 .register-sheet .dialog-body { min-height: 0; }
 .quick-receipt { min-width: 0; }
@@ -317,8 +325,6 @@ main { max-width: 1400px; margin: 0 auto; padding: 22px 16px calc(88px + env(saf
 .quick-empty { padding-bottom: 14px; }
 .quick-footer .button { width: 100%; }
 .quick-mobile-total { display: none; }
-.checkout-item-editor { margin-top: 12px; border: 1px solid var(--line); border-radius: 10px; padding: 0 10px; }
-.checkout-item-editor summary { min-height: 44px; padding: 11px 0; cursor: pointer; font-weight: 700; }
 .machine-label { margin: 0 0 7px; font-size: 12px; color: var(--blue); font-weight: 700; }
 @media (min-width: 760px) {
   .register-layout { grid-template-columns: minmax(0, 1.5fr) minmax(240px, 1fr); }
@@ -388,6 +394,56 @@ dialog form { display: flex; flex-direction: column; max-height: min(calc(100dvh
 .field textarea { resize: vertical; }
 fieldset { margin: 15px 0 14px; min-width: 0; padding: 11px; border: 1px solid var(--line); border-radius: 9px; }
 legend { padding: 0 5px; }
+.checkout-order {
+  overflow: hidden; border: 1px solid var(--line); border-radius: 10px;
+}
+.checkout-order-heading {
+  display: flex; justify-content: space-between; align-items: center; padding: 8px 10px;
+  background: var(--canvas); color: var(--muted); font-size: 12px;
+}
+.checkout-order-heading h3 { margin: 0; color: var(--ink); font-size: 14px; }
+.checkout-lines {
+  list-style: none; margin: 0; padding: 0 10px; max-height: clamp(115px, 28dvh, 210px);
+  overflow-y: auto; overscroll-behavior: contain;
+}
+.checkout-lines li {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 7px;
+  min-height: 37px; padding: 5px 0; font-size: 13px;
+}
+.checkout-lines li + li { border-top: 1px solid var(--line); }
+.checkout-line-quantity {
+  min-width: 27px; padding: 3px 4px; text-align: center; background: var(--canvas);
+  color: var(--navy); font-size: 12px; font-weight: 750; border-radius: 6px;
+}
+.checkout-line-name { overflow-wrap: anywhere; }
+.checkout-line-name small { display: block; margin-top: 2px; color: var(--muted); }
+.checkout-line-end { display: grid; justify-items: end; text-align: right; }
+.checkout-line-edit {
+  min-height: 44px; padding: 0 6px; border: 0; background: none;
+  color: var(--blue); font-weight: 750; text-decoration: underline;
+}
+.checkout-payment { margin: 10px 0 8px; padding: 0; border: 0; }
+.checkout-payment legend { margin-bottom: 5px; padding: 0; }
+.checkout-payment-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.checkout-payment-options label { position: relative; cursor: pointer; }
+.checkout-payment-options input { position: absolute; inset: 0; opacity: 0; margin: 0; width: 100%; height: 100%; cursor: pointer; }
+.checkout-payment-options span {
+  display: grid; place-items: center; min-height: 44px; padding: 4px;
+  border: 1px solid var(--line); border-radius: 8px; text-align: center; font-size: 13px; font-weight: 700;
+}
+.checkout-payment-options input:checked + span {
+  background: var(--sky); border-color: var(--blue); box-shadow: inset 0 0 0 1px var(--blue);
+}
+.checkout-payment-options input:focus-visible + span { outline: 2px solid var(--blue); outline-offset: 2px; }
+.checkout-item-editor, .checkout-sale-details { margin-top: 4px; border-top: 1px solid var(--line); }
+.checkout-item-editor summary, .checkout-sale-details summary {
+  min-height: 44px; padding: 11px 0; cursor: pointer; font-size: 13px; font-weight: 700;
+}
+.checkout-details-fields { padding: 2px 0; }
+dialog[data-sheet="checkout"] .dialog-header { padding-block: 5px; }
+dialog[data-sheet="checkout"] .dialog-body { min-height: 0; padding-block: 10px 4px; }
+dialog[data-sheet="checkout"] .dialog-footer { justify-content: space-between; gap: 12px; background: var(--canvas); }
+dialog[data-sheet="checkout"] .dialog-footer .primary { flex: 0 1 50%; }
 .sale-item { background: var(--canvas); padding: 10px 11px 11px; }
 .sale-item-top { display: flex; align-items: flex-end; gap: 5px; margin-bottom: 11px; }
 .sale-item-top .field { flex: 1; margin: 0; }
@@ -573,4 +629,11 @@ legend { padding: 0 5px; }
   body:has(.register-layout) .navigation { left: 55%; }
   body:has(.register-layout) .quick-footer { right: 45%; bottom: 0; height: var(--mobile-nav); }
   main:has(.register-layout) { padding-bottom: var(--mobile-nav); }
+  dialog[data-sheet="checkout"] .dialog-body {
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-content: start; align-items: start; column-gap: 12px;
+  }
+  dialog[data-sheet="checkout"] .dialog-body > * { grid-column: 2; }
+  dialog[data-sheet="checkout"] .dialog-body > .checkout-order { grid-column: 1; grid-row: 1 / span 5; }
+  .checkout-payment { margin-top: 0; }
 }

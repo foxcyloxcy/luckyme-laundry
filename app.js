@@ -251,12 +251,16 @@ function salesTabs() {
   </div>`;
 }
 
-function quickTile(type, tone, { label, suffix = '' } = {}) {
+function quickPrice(type) {
   const price = servicePrice(type, quickSale.day, state.data.openingDate);
+  return price === undefined ? 'By brand' : peso(price);
+}
+
+function quickTile(type, tone, { label, suffix = '' } = {}) {
   const item = saleItems[type];
-  const quantity = quickSale.lines.find((line) => line.type === type)?.quantity ?? 0;
+  const quantity = quickSale.lines.reduce((total, line) => total + (line.type === type ? line.quantity : 0), 0);
   return `<button class="quick-tile ${tone}" data-action="quick-add" data-type="${type}" ${quantity ? 'data-selected' : ''}>
-    <strong>${label ?? item.menuLabel ?? item.label}</strong><small>${price === undefined ? 'By brand' : peso(price)}${suffix}</small>
+    <strong>${label ?? item.menuLabel ?? item.label}</strong><small><span data-quick-price>${quickPrice(type)}</span>${suffix}</small>
     <span class="quick-badge" ${quantity ? '' : 'hidden'}>${quantity ? `×${quantity}` : ''}</span>
   </button>`;
 }
@@ -347,16 +351,21 @@ function registerPage() {
 }
 
 function updateQuickReceipt(message) {
-  const quantities = new Map(quickSale.lines.map((line) => [line.type, line.quantity]));
+  if (!quickSale.lines.length) quickSale.day = shopDate();
+  const quantities = new Map();
+  for (const { type, quantity } of quickSale.lines) {
+    quantities.set(type, (quantities.get(type) ?? 0) + quantity);
+  }
   for (const tile of main.querySelectorAll('.quick-tile')) {
     const quantity = quantities.get(tile.dataset.type) ?? 0;
     const badge = tile.querySelector('.quick-badge');
     tile.toggleAttribute('data-selected', quantity > 0);
     badge.hidden = quantity === 0;
     badge.textContent = quantity ? `×${quantity}` : '';
+    tile.querySelector('[data-quick-price]').textContent = quickPrice(tile.dataset.type);
   }
   main.querySelector('#quick-receipt').innerHTML = quickReceipt();
-  main.querySelector('#quick-announcement').textContent = message;
+  if (message) main.querySelector('#quick-announcement').textContent = message;
   if (dialog.open && dialog.dataset.sheet === 'register-receipt') {
     dialog.querySelector('.dialog-body').innerHTML = quickReceiptDetails();
     dialog.querySelector('.dialog-footer').innerHTML = quickPay();
@@ -365,13 +374,13 @@ function updateQuickReceipt(message) {
 
 function addQuickItem(type) {
   const item = saleItems[type];
-  const existing = quickSale.lines.find((line) => line.type === type);
+  const unitPrice = servicePrice(type, quickSale.day, state.data.openingDate) ?? null;
+  const existing = quickSale.lines.find((line) => line.type === type && line.unitPrice === unitPrice && !line.customPrice);
   if (existing) {
     if (existing.quantity >= 999) return;
     existing.quantity += 1;
   } else {
-    quickSale.lines.push({ type, quantity: 1, wash: 0, dry: 0,
-      unitPrice: servicePrice(type, quickSale.day, state.data.openingDate) ?? null });
+    quickSale.lines.push({ type, quantity: 1, wash: 0, dry: 0, unitPrice });
   }
   updateQuickReceipt(`${item.menuLabel ?? item.label} added`);
 }
@@ -545,11 +554,11 @@ const priceInput = { max: 100000, step: 0.01 };
 const notesField = (label, value) => `<label class="field"><span>${label}</span><textarea name="note" rows="2" maxlength="240">${escapeHtml(value)}</textarea></label>`;
 
 function saleLineFields(day, type, line, preservePrice = Boolean(line)) {
-  const price = line?.unitPrice ?? servicePrice(type, day, state.data.openingDate);
+  const price = line ? line.unitPrice : servicePrice(type, day, state.data.openingDate);
   const options = (items) => Object.entries(items).filter(([value]) => value !== 'comforter' || type === 'comforter').map(([value, item]) =>
     `<option value="${value}" ${value === type ? 'selected' : ''}>${item.label}</option>`).join('');
   const machine = machineShortcuts[line?.machine]?.type === type ? line.machine : '';
-  return `<fieldset class="sale-item" data-sale-line data-custom-price="${preservePrice}" data-machine="${machine}">
+  return `<fieldset class="sale-item" data-sale-line data-custom-price="${preservePrice}" data-machine="${machine}" data-draft-quantity="${line?.quantity ?? 1}">
     <legend>Item</legend>
     <p class="machine-label" ${machine ? '' : 'hidden'}>${machineShortcuts[machine]?.label ?? ''}</p>
     <div class="sale-item-top">
@@ -569,7 +578,7 @@ function saleLineFields(day, type, line, preservePrice = Boolean(line)) {
           <button type="button" data-quantity-step="1" aria-label="Increase quantity">+</button>
         </div>
       </div>
-      ${field('Unit price (₱)', 'itemPrice', price === undefined ? '' : price / 100, priceInput)}
+      ${field('Unit price (₱)', 'itemPrice', price == null ? '' : price / 100, priceInput)}
     </div>
     <p class="form-context" data-item-detail ${saleItems[type]?.detail ? '' : 'hidden'}>${saleItems[type]?.detail ?? ''}</p>
     <div class="form-grid item-cycles" hidden>
@@ -582,7 +591,8 @@ function saleLineFields(day, type, line, preservePrice = Boolean(line)) {
 
 function saleFields(record, fromCheckout) {
   const day = record?.day ?? state.day;
-  const lines = record ? record.lines.map((line) => saleLineFields(day, line.type, line, !fromCheckout)).join('') : saleLineFields(day, 'full');
+  const lines = record ? record.lines.map((line) =>
+    saleLineFields(day, line.type, line, !fromCheckout || Boolean(line.customPrice))).join('') : saleLineFields(day, 'full');
   const editor = `<div id="sale-items">${lines}</div>
     <div class="sale-item-actions">
       <button type="button" class="button secondary" data-action="add-sale-item" data-type="">${icon('plus')}Service</button>
@@ -600,6 +610,7 @@ function saleFields(record, fromCheckout) {
   return `<section class="checkout-order" aria-labelledby="checkout-order-title">
       <div class="checkout-order-heading"><h3 id="checkout-order-title">Order</h3><span data-checkout-count></span></div>
       <ul data-checkout-lines class="checkout-lines"></ul>
+      <p class="cash-empty" data-checkout-empty hidden>No items in this sale.</p>
     </section>
     <fieldset class="checkout-payment">
       <legend>Payment method</legend>
@@ -684,6 +695,7 @@ function readSaleLine(card) {
 
 function renderSalePreview(form) {
   const cards = Array.from(form.querySelectorAll('[data-sale-line]'));
+  const fromCheckout = form.hasAttribute('data-checkout');
   const lines = cards.map((card, index) => {
     const line = readSaleLine(card);
     const item = saleItems[line.type];
@@ -691,7 +703,7 @@ function renderSalePreview(form) {
     const name = `Item ${index + 1}`;
     card.querySelector('legend').textContent = name;
     remove.setAttribute('aria-label', `Remove item ${index + 1}`);
-    remove.hidden = cards.length === 1;
+    remove.hidden = !fromCheckout && cards.length === 1;
     const quantityLabel = item?.supply ? 'Doses' : 'Quantity';
     card.querySelector('[data-quantity-label]').textContent = quantityLabel;
     card.querySelector('[name="itemQuantity"]').setAttribute('aria-label', quantityLabel);
@@ -714,13 +726,41 @@ function renderSalePreview(form) {
   const totals = saleTotals(lines.filter((line) => line.type));
   form.querySelector('[data-sale-cycles]').textContent = `${totals.wash} wash · ${totals.dry} dry`;
   form.querySelector('[data-sale-amount]').textContent = peso(totals.revenue);
-  if (form.hasAttribute('data-checkout')) renderCheckoutOrder(form, cards, lines);
+  if (fromCheckout) {
+    renderCheckoutOrder(form, cards, lines);
+    syncCheckoutItems(form, cards, lines);
+  }
+}
+
+function syncCheckoutItems(form, cards, lines) {
+  const date = form.elements.day;
+  if (date.validity.valid) quickSale.day = date.value;
+  quickSale.lines = lines.flatMap((line, index) => {
+    if (!line.type) return [];
+    const card = cards[index];
+    const quantity = card.querySelector('[name="itemQuantity"]');
+    const price = card.querySelector('[name="itemPrice"]');
+    const wash = card.querySelector('[name="itemWash"]');
+    const dry = card.querySelector('[name="itemDry"]');
+    if (quantity.validity.valid) card.dataset.draftQuantity = quantity.value;
+    return [{
+      ...line,
+      quantity: Number(card.dataset.draftQuantity),
+      unitPrice: price.validity.valid ? line.unitPrice : null,
+      wash: wash.validity.valid ? line.wash : 0,
+      dry: dry.validity.valid ? line.dry : 0,
+      customPrice: card.dataset.customPrice === 'true',
+    }];
+  });
+  updateQuickReceipt();
 }
 
 function renderCheckoutOrder(form, cards, lines) {
   const units = lines.reduce((total, line) => total + line.quantity, 0);
   const missingPrice = cards.some((card) => card.querySelector('[name="itemPrice"]').value === '');
   form.querySelector('[data-checkout-count]').textContent = `${units} ${units === 1 ? 'item' : 'items'}`;
+  form.querySelector('[data-checkout-empty]').hidden = cards.length > 0;
+  form.querySelector('[type="submit"]').disabled = !cards.length || form.hasAttribute('aria-busy');
   form.querySelector('[data-checkout-total-label]').textContent = missingPrice ? 'Subtotal' : 'Total';
   form.querySelector('[data-checkout-lines]').innerHTML = lines.map((line, index) => {
     const item = saleItems[line.type];
@@ -788,8 +828,13 @@ function fitSheetToViewport() {
 window.visualViewport?.addEventListener('resize', fitSheetToViewport);
 window.visualViewport?.addEventListener('scroll', fitSheetToViewport);
 dialog.addEventListener('close', () => {
-  if (!dialog.open && dialog.dataset.sheet === 'register-receipt') {
+  if (dialog.open) return;
+  if (dialog.dataset.sheet === 'register-receipt') {
     main.querySelector('[data-action="quick-view-receipt"]')?.focus({ preventScroll: true });
+  }
+  if (dialog.dataset.sheet === 'checkout') {
+    const target = main.querySelector('[data-action="quick-review"]:enabled') ?? main.querySelector('.quick-tile');
+    target?.focus({ preventScroll: true });
   }
 });
 
@@ -930,11 +975,12 @@ dialog.addEventListener('click', (event) => {
     list.insertAdjacentHTML('beforeend', saleLineFields(form.elements.day.value || state.day, type));
     const newLine = list.lastElementChild;
     newLine.querySelector(type ? '[name="itemPrice"]' : '[name="itemType"]').focus();
-  } else if (action === 'remove-sale-item' && list.childElementCount > 1) {
+  } else if (action === 'remove-sale-item' && (form.hasAttribute('data-checkout') || list.childElementCount > 1)) {
     const card = button.closest('[data-sale-line]');
     const focusCard = card.nextElementSibling ?? card.previousElementSibling;
     card.remove();
-    focusCard.querySelector('[name="itemType"]').focus();
+    const target = focusCard?.querySelector('[name="itemType"]') ?? form.querySelector('[data-action="add-sale-item"]');
+    target.focus();
   } else if (quantityStep) {
     const input = button.closest('.quantity-stepper').querySelector('input');
     const next = Number(input.value) + Number(quantityStep);
@@ -988,6 +1034,7 @@ dialog.addEventListener('submit', async (event) => {
     data = raw;
   }
   submit.disabled = true;
+  form.setAttribute('aria-busy', 'true');
   errorNode.hidden = true;
   try {
     await api(endpoint, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
@@ -1001,7 +1048,8 @@ dialog.addEventListener('submit', async (event) => {
     errorNode.hidden = false;
     errorNode.scrollIntoView({ block: 'nearest' });
   } finally {
-    submit.disabled = false;
+    form.removeAttribute('aria-busy');
+    submit.disabled = form.hasAttribute('data-checkout') && !form.querySelector('[data-sale-line]');
   }
 });
 

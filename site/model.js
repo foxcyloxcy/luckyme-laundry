@@ -101,12 +101,13 @@ export function lineTotals(line) {
   };
 }
 
-export function saleTotals(lines) {
+export function saleTotals(lines, discount = 0) {
   const totals = { revenue: 0, wash: 0, dry: 0, loads: 0, detergent: 0, fabcon: 0 };
   for (const line of lines) {
     const subtotal = lineTotals(line);
     for (const key of Object.keys(totals)) totals[key] += subtotal[key];
   }
+  totals.revenue -= discount;
   return totals;
 }
 

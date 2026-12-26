@@ -206,7 +206,8 @@ function stockSnapshot(data) {
 }
 
 function rowMarkup(item, isSale, withDate = true) {
-  const totals = isSale ? saleTotals(item.lines) : null;
+  const discount = isSale ? item.discount ?? 0 : 0;
+  const totals = isSale ? saleTotals(item.lines, discount) : null;
   const singleLine = item.lines?.length === 1;
   const title = isSale ? (singleLine ? saleItems[item.lines[0].type].label : `Sale · ${item.lines.length} items`) : escapeHtml(item.note);
   const date = withDate ? shortDate(item.day) + ' · ' : '';
@@ -221,11 +222,12 @@ function rowMarkup(item, isSale, withDate = true) {
   const cycles = isSale && totals.loads ? `${totals.wash} wash · ${totals.dry} dry` : '';
   const amount = isSale ? totals.revenue : item.amount;
   const editLabel = [`Edit ${isSale ? 'sale' : 'expense'}`, isSale ? title : item.note,
-    `${date}${payment} · ${description}`, paymentStatus, cycles, peso(amount)].filter(Boolean).join(', ');
+    `${date}${payment} · ${description}`, paymentStatus, cycles, discount ? `Discount ${peso(discount)}` : '', peso(amount)].filter(Boolean).join(', ');
   return `<button class="entry-row" data-action="${isSale ? 'sale' : 'expense'}" data-id="${item.id}" aria-label="${escapeHtml(editLabel)}">
     <span class="tile-icon ${isSale ? 'sky' : 'coral'}">${icon(isSale ? 'sales' : 'expenses')}</span>
     <span class="entry-description"><strong>${title}</strong>
-      <span>${date}${payment}${paymentStatus ? ` · <b class="payment-status ${paymentStatus === 'Pending' ? 'payment-pending' : ''}">${paymentStatus}</b>` : ''} · ${description}</span>${cycles ? `<span>${cycles}</span>` : ''}
+      <span>${date}${payment}${paymentStatus ? ` · <b class="payment-status ${paymentStatus === 'Pending' ? 'payment-pending' : ''}">${paymentStatus}</b>` : ''} · ${description}</span>
+      ${cycles || discount ? `<span>${[cycles, discount ? `Discount −${peso(discount)}` : ''].filter(Boolean).join(' · ')}</span>` : ''}
     </span>
     <b class="entry-amount">${isSale ? '' : '−'}${peso(amount)}</b>
     ${icon('right', 'entry-chevron')}
@@ -321,8 +323,7 @@ function quickQuantityControls(line, index) {
 
 function quickReceiptDetails() {
   const { lines } = quickSale;
-  const { revenue, wash, dry } = saleTotals(lines);
-  const unpriced = lines.some((line) => line.unitPrice === null);
+  const { revenue, wash, dry, discount, invalidDiscount, unpriced } = quickReceiptTotals();
   return `<div class="quick-receipt-head"><p>${shortDate(quickSale.day)} · ${itemCount()}</p>
     <strong data-quick-amount>${peso(revenue)}</strong></div>
     ${lines.length ? `<ul class="quick-lines">${lines.map((line, index) => {
@@ -332,7 +333,16 @@ function quickReceiptDetails() {
         ${quickQuantityControls(line, index)}</li>`;
     }).join('')}</ul>`
       : '<p class="cash-empty quick-empty">Tap an item to start the sale.</p>'}
-    <div class="quick-cycle-summary">${wash} wash · ${dry} dry${unpriced ? ' · Price needed' : ''}</div>`;
+    <div class="quick-cycle-summary">${wash} wash · ${dry} dry${unpriced ? ' · Price needed' : ''}
+      ${invalidDiscount ? ' · Check discount' : discount ? ` · Discount −${peso(discount)}` : ''}</div>`;
+}
+
+function quickReceiptTotals() {
+  const { lines, discount = 0 } = quickSale;
+  const totals = saleTotals(lines);
+  const invalidDiscount = discount > totals.revenue;
+  return { ...totals, revenue: invalidDiscount ? totals.revenue : totals.revenue - discount,
+    discount, invalidDiscount, unpriced: lines.some((line) => line.unitPrice === null) };
 }
 
 function quickPay() {
@@ -340,11 +350,11 @@ function quickPay() {
 }
 
 function quickReceipt() {
-  const unpriced = quickSale.lines.some((line) => line.unitPrice === null);
+  const { revenue, unpriced, invalidDiscount } = quickReceiptTotals();
   return `<div class="quick-receipt-details"><h2>Current sale</h2>${quickReceiptDetails()}</div>
     <div class="header-actions quick-footer">
       <button class="quick-mobile-total" data-action="quick-view-receipt" aria-label="View current receipt" aria-haspopup="dialog">
-        <span>${itemCount()}${unpriced ? ' · Subtotal' : ''}</span><strong>${peso(saleTotals(quickSale.lines).revenue)}</strong>
+        <span>${itemCount()}${unpriced || invalidDiscount ? ' · Subtotal' : ''}</span><strong>${peso(revenue)}</strong>
       </button>
       ${quickPay()}
     </div>`;
@@ -394,7 +404,10 @@ function registerPage() {
 }
 
 function updateQuickReceipt(message) {
-  if (!quickSale.lines.length) quickSale.day = shopDate();
+  if (!quickSale.lines.length) {
+    quickSale.day = shopDate();
+    quickSale.discount = 0;
+  }
   const quantities = new Map();
   for (const { type, quantity } of quickSale.lines) {
     quantities.set(type, (quantities.get(type) ?? 0) + quantity);
@@ -492,7 +505,10 @@ function cashItemsPanel(data) {
     ${items.length ? `<table class="cash-table">
       <thead><tr><th scope="col">Item</th><th scope="col">Qty</th><th scope="col">Sales</th></tr></thead>
       <tbody>${items.map((item) => `<tr><th scope="row">${item.label}</th><td>${item.quantity}</td><td>${peso(item.revenue)}</td></tr>`).join('')}</tbody>
-      <tfoot><tr><th scope="row" colspan="2">Recorded sales</th><td>${peso(totals.revenue)}</td></tr></tfoot>
+      <tfoot>
+        ${totals.discount ? `<tr><th scope="row" colspan="2">Discounts</th><td>−${peso(totals.discount)}</td></tr>` : ''}
+        <tr><th scope="row" colspan="2">Recorded sales</th><td>${peso(totals.revenue)}</td></tr>
+      </tfoot>
     </table>` : '<p class="cash-empty">No sales in this period.</p>'}
     <dl class="drawer-count cashless-totals">
       <div><dt>Cashless received for these sales</dt><dd>${peso(data.payments.received - cashIn)}</dd></div>
@@ -596,6 +612,17 @@ function selectField(label, name, options, selected) {
 const priceInput = { max: 100000, step: 0.01 };
 const notesField = (label, value) => `<label class="field"><span>${label}</span><textarea name="note" rows="2" maxlength="240">${escapeHtml(value)}</textarea></label>`;
 
+function discountField(discount) {
+  return `<div class="sale-discount">
+    <div><span>Subtotal</span><strong data-sale-subtotal></strong></div>
+    <label class="field"><span>Discount (₱)</span>
+      <input type="number" name="discount" min="0" step="0.01" inputmode="decimal" placeholder="0.00"
+        value="${discount ? discount / 100 : ''}" aria-describedby="sale-discount-error">
+    </label>
+    <p id="sale-discount-error" class="form-error" role="status" hidden></p>
+  </div>`;
+}
+
 function saleLineFields(day, type, line) {
   const price = line ? line.unitPrice : servicePrice(type, day, state.data.openingDate);
   const options = (items) => Object.entries(items).filter(([value, item]) => value === type || (!item.legacy && value !== 'comforter')).map(([value, item]) =>
@@ -644,6 +671,7 @@ function saleFields(record) {
     <div class="sale-item-actions">
       <button type="button" class="button secondary" data-action="add-sale-item">${icon('plus')}Add item</button>
     </div>
+    ${discountField(record?.discount)}
     ${paymentConfirmationFields(record?.confirmation)}
     ${notesField('Notes (optional)', record?.note ?? '')}`;
 }
@@ -655,6 +683,7 @@ function checkoutFields(record) {
       <ul data-checkout-lines class="checkout-lines"></ul>
       <p class="cash-empty" data-checkout-empty hidden>No items in this sale.</p>
     </section>
+    ${discountField(record.discount)}
     <fieldset class="checkout-payment">
       <legend>Payment method</legend>
       <div class="checkout-payment-options">${Object.entries(paymentMethods).map(([key, label]) =>
@@ -772,8 +801,20 @@ function renderSalePreview(form) {
 
 function renderSaleTotal(form, lines) {
   const totals = saleTotals(lines);
+  const discountInput = form.elements.discount;
+  discountInput.max = totals.revenue / 100;
+  const validDiscount = discountInput.validity.valid;
+  const discount = validDiscount ? cents(discountInput.value) : 0;
+  const error = form.querySelector('#sale-discount-error');
+  discountInput.setAttribute('aria-invalid', String(!validDiscount));
+  error.textContent = validDiscount ? '' : discountInput.validity.rangeOverflow
+    ? 'Discount cannot exceed the subtotal.' : 'Enter a valid discount in pesos.';
+  error.hidden = validDiscount;
+  form.querySelector('[data-sale-subtotal]').textContent = peso(totals.revenue);
+  form.querySelector('[data-sale-total-label]').textContent = !validDiscount || lines.some((line) => line.unitPrice === null)
+    ? 'Subtotal' : 'Total';
   form.querySelector('[data-sale-cycles]').textContent = `${totals.wash} wash · ${totals.dry} dry`;
-  form.querySelector('[data-sale-amount]').textContent = peso(totals.revenue);
+  form.querySelector('[data-sale-amount]').textContent = peso(totals.revenue - discount);
 }
 
 function renderCheckoutTotal(form) {
@@ -781,7 +822,7 @@ function renderCheckoutTotal(form) {
   form.querySelector('[data-checkout-count]').textContent = itemCount();
   form.querySelector('[data-checkout-empty]').hidden = lines.length > 0;
   form.querySelector('[type="submit"]').disabled = !lines.length || form.hasAttribute('aria-busy');
-  form.querySelector('[data-checkout-total-label]').textContent = lines.some((line) => line.unitPrice === null) ? 'Subtotal' : 'Total';
+  if (!lines.length) form.elements.discount.value = '';
   renderSaleTotal(form, lines);
 }
 
@@ -832,7 +873,7 @@ function openForm(type, id, draft) {
     <div class="dialog-header"><h2 id="entry-title">${label}</h2><button type="button" class="icon-button" data-action="close" aria-label="Close">${icon('close')}</button></div>
     <div class="dialog-body">${fields}<p class="form-error" role="alert" hidden></p></div>
     <div class="dialog-footer">
-      ${type === 'sale' ? `<div class="sale-total" aria-live="polite">${draft ? '<span data-checkout-total-label>Total</span>' : ''}
+      ${type === 'sale' ? `<div class="sale-total" aria-live="polite"><span data-sale-total-label>Total</span>
         <strong data-sale-amount></strong><span data-sale-cycles></span></div>` : ''}
       ${draft ? '' : '<button type="button" class="button secondary" data-action="close">Cancel</button>'}
       <button type="submit" class="button primary">Save ${{ sale: 'sale', expense: 'expense', stock: 'counts', 'cash-count': 'count', settings: 'settings' }[type]}</button>
@@ -1035,6 +1076,19 @@ dialog.addEventListener('click', (event) => {
 
 dialog.addEventListener('input', (event) => {
   const input = event.target;
+  if (input.name === 'discount' && input.form.dataset.form === 'sale') {
+    if (input.form.hasAttribute('data-checkout')) {
+      const discount = cents(input.value);
+      if (Number.isSafeInteger(discount) && !input.validity.badInput && !input.validity.rangeUnderflow && !input.validity.stepMismatch) {
+        quickSale.discount = discount;
+      }
+      updateQuickReceipt();
+      renderCheckoutTotal(input.form);
+    } else {
+      renderSalePreview(input.form);
+    }
+    return;
+  }
   const orderRow = input.closest('[data-checkout-line]');
   if (orderRow) {
     const line = quickSale.lines[Number(orderRow.dataset.checkoutLine)];
@@ -1070,7 +1124,7 @@ dialog.addEventListener('submit', async (event) => {
     const confirmation = raw.confirmPayment
       ? { amount: cents(raw.receivedAmount), reference: raw.paymentReference, receivedDay: raw.receivedDay } : null;
     const lines = form.hasAttribute('data-checkout') ? quickSale.lines : Array.from(form.querySelectorAll('[data-sale-line]'), readSaleLine);
-    data = { day: raw.day, note: raw.note, payment: raw.payment, confirmation, lines };
+    data = { day: raw.day, note: raw.note, payment: raw.payment, confirmation, discount: cents(raw.discount), lines };
   }
   if (type === 'expense') {
     endpoint = '/api/expenses/' + id;

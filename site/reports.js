@@ -6,7 +6,8 @@ function sortedRange(entries, start, end) {
 }
 
 function cycleTotals(receipts) {
-  return { ...saleTotals(receipts.flatMap((sale) => sale.lines)), orders: receipts.length };
+  const discount = receipts.reduce((sum, sale) => sum + (sale.discount ?? 0), 0);
+  return { ...saleTotals(receipts.flatMap((sale) => sale.lines), discount), discount, orders: receipts.length };
 }
 
 function paymentReport(receipts) {

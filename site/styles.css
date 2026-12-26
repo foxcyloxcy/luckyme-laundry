@@ -421,6 +421,18 @@ legend { padding: 0 5px; }
 .checkout-line-fields .field { margin-bottom: 4px; }
 .checkout-line-fields .field > span { font-size: 12px; }
 .checkout-order .cash-empty { padding: 8px 10px; }
+.sale-discount {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 6px 12px; margin: 8px 0; padding: 6px 10px;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--canvas);
+}
+.sale-discount > div > span { display: block; color: var(--muted); font-size: 12px; }
+.sale-discount .field {
+  display: flex; flex-direction: row; align-items: center; gap: 7px; margin: 0;
+}
+.sale-discount .field > span { white-space: nowrap; font-size: 13px; }
+.sale-discount .field input { width: 94px; }
+.sale-discount .form-error { flex-basis: 100%; margin: 0; }
 .checkout-payment { margin: 10px 0 8px; padding: 0; border: 0; }
 .checkout-payment legend { margin-bottom: 5px; padding: 0; }
 .checkout-payment-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }

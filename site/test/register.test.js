@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { buildReport } from '../reports.js';
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { PGlite } from '@electric-sql/pglite';
 test('Register access, atomic receipt edits, and daily reports', async (t) => {
   const db = await PGlite.create();
@@ -35,8 +35,9 @@ test('Register access, atomic receipt edits, and daily reports', async (t) => {
     await db.query("select set_config('request.jwt.claim.sub', $1, false)", [identity[kind] ?? '']);
     await db.exec(kind ? 'set role authenticated' : 'set role anon');
   };
-  const read = async (period = 'day') => (await db.query('select public.luckyme_read($1,$2) as result', [day, period])).rows[0].result;
-  const write = async (resource, id, entry) => (await db.query('select public.luckyme_write($1,$2,$3) as result', [resource, id, JSON.stringify(entry)])).rows[0].result;
+  let apiVersion = '';
+  const read = async (period = 'day') => (await db.query(`select public.luckyme_read${apiVersion}($1,$2) as result`, [day, period])).rows[0].result;
+  const write = async (resource, id, entry) => (await db.query(`select public.luckyme_write${apiVersion}($1,$2,$3) as result`, [resource, id, JSON.stringify(entry)])).rows[0].result;
   const saleId = '0000000000004000a000000000000001';
   const secondId = '0000000000004000a000000000000002';
   const sale = {
@@ -61,6 +62,14 @@ test('Register access, atomic receipt edits, and daily reports', async (t) => {
   assert.deepEqual((await read()).sales, []);
   await write('settings', null, {openingDate: day});
   await write('sales', saleId, sale);
+  await db.exec('reset role');
+  const migrations = new URL('../../supabase/migrations/', import.meta.url);
+  for (const file of (await readdir(migrations)).filter((name) => name.endsWith('.sql')).sort().slice(1)) {
+    await db.exec(await readFile(new URL(file, migrations), 'utf8'));
+  }
+  apiVersion = '_v2';
+  await login('owner');
+  assert.equal((await read()).sales[0].discount, 0);
   await write('sales', saleId, sale);
   await assert.rejects(() => write('sales', secondId, {
     ...sale, confirmation: {...sale.confirmation, reference: 'test0123'},
@@ -100,4 +109,28 @@ test('Register access, atomic receipt edits, and daily reports', async (t) => {
   await write('sales', saleId, {...sale, payment: 'cash', confirmation: null, lines: [sale.lines[0]]});
   assert.equal((await read()).sales[0].lines.length, 1);
   assert.equal((await read()).sales[0].confirmation, null);
+
+  const discountedSale = { ...sale, discount: 2525, confirmation: { ...sale.confirmation, amount: 39375 }};
+  await write('sales', saleId, discountedSale);
+  await assert.rejects(() => write('sales', saleId, { ...discountedSale, discount: -1 }), {code: '22023'});
+  await assert.rejects(() => write('sales', saleId, { ...discountedSale, discount: 41901 }), /Discount cannot exceed/);
+  await assert.rejects(() => write('sales', saleId, { ...discountedSale, confirmation: sale.confirmation }), /amount received must match/);
+  const saved = (await read()).sales[0];
+  assert.equal(saved.discount, 2525);
+  assert.equal(saved.confirmation.amount, 39375);
+  apiVersion = '';
+  await assert.rejects(() => write('sales', saleId, sale), /Refresh the register/);
+  apiVersion = '_v2';
+  // An edit through v2 may omit the field; keep the stored amount.
+  await write('sales', saleId, { ...sale, confirmation: discountedSale.confirmation });
+  const discounted = buildReport(day, 'day', await read());
+  assert.equal(discounted.totals.revenue, 39375);
+  assert.equal(discounted.totals.discount, 2525);
+  assert.equal(discounted.payments.received, 39375);
+  assert.equal(discounted.inventory.detergent.addOns, 1);
+  assert.equal(discounted.totals.wash, 2);
+  await write('sales', saleId, { ...discountedSale, payment: 'cash', confirmation: null });
+  assert.equal(buildReport(day, 'week', await read('week')).cash.close.expected, 64375);
+  await write('sales', saleId, { ...discountedSale, discount: 41900, payment: 'cash', confirmation: null });
+  assert.equal(buildReport(day, 'day', await read()).cash.close.cashIn, 0);
 });

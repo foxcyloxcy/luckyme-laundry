@@ -1,0 +1,28 @@
+import { createClient } from '@supabase/supabase-js';
+import { buildReport } from './reports.js';
+import { shopDate } from './model.js';
+
+// Supabase's browser key is public. The signed-in user and database policies authorize each request.
+const supabase = createClient("https://kxzkfxrskrcvsyarisuy.supabase.co", "sb_publishable_dwfZNjMb8jVoI41yyaFd2Q_q4vso08V", {
+  auth: { flowType: 'pkce' },
+});
+
+export const auth = supabase.auth;
+
+export async function api(path, options) {
+  const url = new URL(path, location.origin);
+  if (url.pathname === '/api/shop') {
+    const day = url.searchParams.get('day') ?? shopDate();
+    const period = url.searchParams.get('period') ?? 'day';
+    const { data, error } = await supabase.rpc('luckyme_read', { p_day: day, p_period: period });
+    if (error) throw error;
+    return buildReport(day, period, data);
+  }
+  const [, scope, resource, id] = url.pathname.split('/');
+  if (scope !== 'api' || options?.method !== 'PUT') throw Error('Unknown register request.');
+  const { data, error } = await supabase.rpc('luckyme_write', {
+    p_resource: resource, p_id: id ?? null, p_data: JSON.parse(options.body),
+  });
+  if (error) throw error;
+  return data;
+}

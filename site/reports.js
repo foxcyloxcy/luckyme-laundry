@@ -1,0 +1,89 @@
+import { dateRange, lineTotals, paymentMethods, reconcile, saleItems, salePaid, saleTotals, shiftDay, supplies } from './model.js';
+
+function sortedRange(entries, start, end) {
+  return entries.filter(({ day }) => day >= start && day <= end)
+    .sort((a, b) => b.day.localeCompare(a.day) || b.updatedAt.localeCompare(a.updatedAt));
+}
+
+function cycleTotals(receipts) {
+  return { ...saleTotals(receipts.flatMap((sale) => sale.lines)), orders: receipts.length };
+}
+
+function paymentReport(receipts) {
+  const methods = Object.entries(paymentMethods).map(([key, label]) => {
+    const salesForMethod = receipts.filter(({ payment = 'cash' }) => payment === key);
+    const received = cycleTotals(salesForMethod.filter(salePaid));
+    const pending = cycleTotals(salesForMethod.filter((sale) => !salePaid(sale)));
+    return { label, received: received.revenue, receivedCount: received.orders, pending: pending.revenue, pendingCount: pending.orders };
+  });
+  return {
+    methods,
+    received: methods.reduce((total, method) => total + method.received, 0),
+    receivedCount: methods.reduce((total, method) => total + method.receivedCount, 0),
+    pending: methods.reduce((total, method) => total + method.pending, 0),
+    pendingCount: methods.reduce((total, method) => total + method.pendingCount, 0),
+  };
+}
+
+function cashFlow(receipts, spending) {
+  const cashIn = cycleTotals(receipts.filter(({ payment = 'cash' }) => payment === 'cash')).revenue;
+  const cashOut = spending.filter(({ payment = 'cash' }) => payment === 'cash')
+    .reduce((sum, { amount }) => sum + amount, 0);
+  return { cashIn, cashOut, movement: cashIn - cashOut };
+}
+
+function drawerDay(day, receipts, spending, cashCounts) {
+  const flow = cashFlow(receipts.filter((sale) => sale.day === day), spending.filter((expense) => expense.day === day));
+  const { opening, counted } = cashCounts.get(day) ?? { opening: 0, counted: null };
+  const expected = opening + flow.movement;
+  return { day, ...flow, opening, counted, expected, difference: counted === null ? null : counted - expected };
+}
+
+function cashReport(day, start, end, receipts, spending, cashCounts) {
+  const days = new Set([
+    ...receipts.map((sale) => sale.day), ...spending.map((expense) => expense.day),
+    ...Array.from(cashCounts.keys()).filter((date) => date >= start && date <= end),
+  ]);
+  const grouped = new Map();
+  for (const { lines } of receipts) {
+    for (const line of lines) {
+      const group = grouped.get(line.type) ?? { quantity: 0, revenue: 0 };
+      group.quantity += line.quantity;
+      group.revenue += lineTotals(line).revenue;
+      grouped.set(line.type, group);
+    }
+  }
+  const items = Object.keys(saleItems).filter((type) => grouped.has(type)).map((type) => ({
+    label: saleItems[type].label, ...grouped.get(type),
+  }));
+  return {
+    ...cashFlow(receipts, spending), close: drawerDay(day, receipts, spending, cashCounts),
+    days: Array.from(days).sort().reverse().map((date) => drawerDay(date, receipts, spending, cashCounts)), items,
+  };
+}
+
+export function buildReport(day, period, data) {
+  const { sales, expenses, openingDate, owner } = data;
+  const stock = new Map(Object.entries(data.stock));
+  const cashCounts = new Map(Object.entries(data.cashCounts));
+  const { start, end } = dateRange(day, period);
+  const orders = sortedRange(sales, start, end);
+  const spending = sortedRange(expenses, start, end);
+  const dailyTotals = cycleTotals(sales.filter((entry) => entry.day === day));
+  const dayStock = stock.get(day);
+  const previousStock = stock.get(shiftDay(day, -1));
+  const inventory = Object.fromEntries(Object.keys(supplies).map((key) => [
+    key, reconcile(previousStock?.[key].closing ?? null, dayStock?.[key].starting ?? null,
+      dayStock?.[key].closing ?? null, dailyTotals[key], dailyTotals.wash),
+  ]));
+  return {
+    day, period, start, end, dailyWash: dailyTotals.wash, openingDate, owner, inventory, sales: orders, expenses: spending,
+    cash: cashReport(day, start, end, orders, spending, cashCounts),
+    payments: paymentReport(orders),
+    totals: { ...cycleTotals(orders), expenses: spending.reduce((sum, expense) => sum + expense.amount, 0) },
+    trend: Array.from({ length: 7 }, (_, index) => {
+      const date = shiftDay(day, index - 6);
+      return { day: date, ...cycleTotals(sales.filter((entry) => entry.day === date)) };
+    }),
+  };
+}

@@ -9,6 +9,11 @@ const supabase = createClient("https://kxzkfxrskrcvsyarisuy.supabase.co", "sb_pu
 
 export const auth = supabase.auth;
 
+const dailyWriteEndpoints = new Map([
+  ['inventory', 'luckyme_write_inventory'],
+  ['cash', 'luckyme_write_cash_count'],
+]);
+
 export async function api(path, options) {
   const url = new URL(path, location.origin);
   if (url.pathname === '/api/shop') {
@@ -22,8 +27,9 @@ export async function api(path, options) {
   const [, scope, resource, id] = url.pathname.split('/');
   if (scope !== 'api' || options?.method !== 'PUT') throw Error('Unknown register request.');
   const entry = JSON.parse(options.body);
-  const { data, error } = resource === 'inventory'
-    ? await supabase.rpc('luckyme_write_inventory', { p_day: id, p_data: entry })
+  const dailyWrite = dailyWriteEndpoints.get(resource);
+  const { data, error } = dailyWrite
+    ? await supabase.rpc(dailyWrite, { p_day: id, p_data: entry })
     : await supabase.rpc('luckyme_write_v2', { p_resource: resource, p_id: id ?? null, p_data: entry });
   if (error) throw error;
   return data;

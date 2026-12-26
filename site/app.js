@@ -517,16 +517,17 @@ function cashDifference(difference) {
 }
 
 function drawerPanel(data) {
-  const { opening, expected, counted, difference } = data.cash.close;
+  const { opening, bankDeposit, expected, counted, difference } = data.cash.close;
   return `<section class="panel cash-panel">
     <div class="panel-heading"><div><h2>Drawer count</h2><p>${fullDate(data.day)}</p></div></div>
     <dl class="drawer-count">
       <div><dt>Opening cash</dt><dd>${peso(opening)}</dd></div>
+      <div><dt>Bank deposit</dt><dd>${peso(bankDeposit)}</dd></div>
       <div><dt>Expected closing cash</dt><dd>${peso(expected)}</dd></div>
       <div><dt>Counted at closing</dt><dd>${counted === null ? 'Pending' : peso(counted)}</dd></div>
       <div><dt>Difference</dt><dd class="${difference ? 'cash-variance' : ''}">${cashDifference(difference)}</dd></div>
     </dl>
-    <p class="inventory-note">Expected closing cash is opening cash plus cash sales, minus cash expenses.</p>
+    <p class="inventory-note">Expected closing cash is opening cash plus cash sales, minus cash expenses and bank deposits.</p>
   </section>`;
 }
 
@@ -569,7 +570,7 @@ function dailyCashPanel(data) {
 }
 
 function cashView(data) {
-  const { cashIn, cashOut, movement, close } = data.cash;
+  const { cashIn, cashOut, bankDeposit, movement, close } = data.cash;
   const countAction = data.period === 'day'
     ? action(close.counted === null ? 'Record count' : 'Edit count', 'cash-count', 'edit')
     : '';
@@ -578,6 +579,7 @@ function cashView(data) {
     <div class="ledger-metrics cash-metrics">
       ${metric('cash', 'sky', peso(cashIn), 'Cash sales')}
       ${metric('expenses', 'coral', peso(cashOut), 'Cash expenses')}
+      ${metric('cash', 'sky', peso(bankDeposit), 'Bank deposits')}
       ${metric('sales', 'gold', peso(movement), 'Net cash movement')}
     </div>
     <div class="cash-grid">
@@ -770,10 +772,13 @@ function expenseFields(record) {
 }
 
 function cashCountFields(data) {
-  const { opening, counted, movement } = data.cash.close;
+  const { opening, bankDeposit, counted, cashIn, cashOut } = data.cash.close;
   const money = { max: 1000000, step: 0.01 };
-  return `<p class="form-context cash-count-context">${fullDate(data.day)} · Net cash movement ${peso(movement)}</p>
+  return `<p class="form-context cash-count-context">${fullDate(data.day)} · Cash from sales less expenses ${peso(cashIn - cashOut)}</p>
     ${field('Opening cash (₱)', 'opening', opening / 100, { ...money, detail: 'Cash in the drawer at the start of the day.' })}
+    ${field('Bank deposit (₱)', 'bankDeposit', bankDeposit ? bankDeposit / 100 : '', {
+      ...money, required: false, placeholder: '0.00', detail: 'Total cash taken from the drawer for bank deposits on this date.',
+    })}
     ${field('Counted at closing (₱)', 'counted', counted === null ? '' : counted / 100, {
       ...money, required: false, detail: 'Leave blank if the drawer has yet to be counted.',
     })}`;
@@ -1181,7 +1186,11 @@ dialog.addEventListener('submit', async (event) => {
   }
   if (type === 'cash-count') {
     endpoint = '/api/cash/' + day;
-    data = { opening: cents(raw.opening), counted: raw.counted === '' ? null : cents(raw.counted) };
+    data = {
+      opening: cents(raw.opening),
+      bankDeposit: cents(raw.bankDeposit),
+      counted: raw.counted === '' ? null : cents(raw.counted),
+    };
   }
   if (type === 'settings') {
     endpoint = '/api/settings';

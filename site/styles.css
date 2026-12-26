@@ -154,6 +154,7 @@ main { max-width: 1400px; margin: 0 auto; padding: 22px 16px calc(88px + env(saf
 }
 .metrics, .ledger-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .ledger-metrics { margin-bottom: 13px; }
+.cash-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .expense-metrics { grid-template-columns: 1fr; }
 .metric { padding: 11px 8px; display: flex; flex-direction: column; gap: 7px; min-height: 99px; }
 .tile-icon {
@@ -653,10 +654,10 @@ main.sign-in { margin: 0 auto; padding: 24px 14px; min-height: 100dvh; display: 
   .sales-metrics .metric, .cash-metrics .metric {
     min-height: 64px; flex-direction: row; align-items: center;
   }
-  .sales-metrics .metric:first-child, .cash-metrics .metric:last-child, .expense-metrics .metric {
+  .sales-metrics .metric:first-child, .expense-metrics .metric {
     grid-column: 1 / -1; min-height: 65px; flex-direction: row; align-items: center; padding: 10px 12px;
   }
-  .sales-metrics .metric:first-child strong, .cash-metrics .metric:last-child strong, .expense-metrics .metric strong {
+  .sales-metrics .metric:first-child strong, .expense-metrics .metric strong {
     font-size: 24px;
   }
   .panel-heading h2 { font-size: 18px; }

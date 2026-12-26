@@ -1,10 +1,18 @@
 # LuckyMe Laundry register deployment
 
-The staff register uses the mobile checkout UI from the GitHub Pages demo. Supabase stores live sales, GCash confirmations, inventory counts, expenses, cash counts, and the opening date. The demo and staff register have different deployment targets.
+The [live staff register](https://luckyme-laundry-register.luckyllemos0909.workers.dev/) runs on Cloudflare Workers from the `site/` directory on `luckyme-register-backend`. Supabase stores the shop records. GitHub Pages serves the UI demo separately.
+
+## Register workflows
+
+- **Sales** supports multiple service and add-on lines, manual peso discounts, Cash and GCash payment tracking, and manual confirmation of cashless payments.
+- **Pricing** uses the owner's opening date to apply the ₱188 full-service price for 60 days. The regular price is ₱198.
+- **Inventory** tracks starting, closing, and wasted doses for detergent and fabcon. The previous closing count carries into the next day. Estimated wash usage subtracts closing stock, add-ons sold, and waste from starting stock.
+- **Cash** records opening cash, the day's total cash bank deposits, and counted closing cash. Expected closing cash equals opening cash plus cash sales minus cash expenses and cash bank deposits. Deposits are shown separately in day, week, and month totals.
+- **Overview** shows loads, the 7-day machine-cycle chart, expense and payment totals, and average loads per week, month, and year from the first logged load. The averages include partial periods.
 
 ## Backend
 
-The Supabase project is LuckyMe Laundry in Singapore. Apply the migrations in `supabase/migrations/` in order for a new database. They create the private `luckyme` schema and expose the `luckyme_read` and `luckyme_write` RPCs through `public`. Keep the private schema outside the Data API's exposed schemas.
+The Supabase project is LuckyMe Laundry in Singapore. Apply the migrations in `supabase/migrations/` in order for a new database. They create the private `luckyme` schema and expose authenticated RPCs through `public`. Keep the private schema outside the Data API's exposed schemas.
 
 The browser uses a publishable key and the signed-in user's session. The API checks each request against the approved email list and requires a confirmed Supabase Auth account. The owner role can change the opening date. Keep email confirmation enabled.
 
@@ -17,11 +25,9 @@ values (lower('staff@example.com'), 'staff');
 
 Remove a staff member's entry to revoke shop access. Configure a production SMTP provider for signup invitations, confirmations, and password recovery. Supabase's built-in mail service only sends to addresses on the project team. Invite users through the project's Auth dashboard if using an invite-only enrollment process.
 
-The live database starts empty. The GitHub Pages sample data is generated in memory. Any real records from another store need a separate import.
-
 ## Frontend
 
-For the staff register, connect this repository to Cloudflare Workers with Static Assets. Use this branch and `site` as the root directory. Set the build command to `npm run build` and the deploy command to `npx wrangler deploy`. The Wrangler configuration serves the generated `dist` folder.
+Production releases use direct static uploads to the `luckyme-laundry-register` Worker. Apply and verify any Supabase migration first. Run `npm run build --prefix site`, upload the contents of `site/dist/` as a new Worker deployment, and verify the production URL serves the updated assets. The repository also includes a Wrangler configuration for serving the same build.
 
 After the production URL is assigned, set that URL as the Site URL and add the exact callback URL to Auth → URL Configuration in the dedicated Supabase project. The staff login setup page uses the site's root as the email confirmation redirect. Open the register and choose **Set up staff login** to create the account and confirm your email. Then sign in and verify that a receipt is visible from a second signed-in device.
 

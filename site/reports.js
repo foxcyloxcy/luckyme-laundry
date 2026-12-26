@@ -30,14 +30,15 @@ function cashFlow(receipts, spending) {
   const cashIn = cycleTotals(receipts.filter(({ payment = 'cash' }) => payment === 'cash')).revenue;
   const cashOut = spending.filter(({ payment = 'cash' }) => payment === 'cash')
     .reduce((sum, { amount }) => sum + amount, 0);
-  return { cashIn, cashOut, movement: cashIn - cashOut };
+  return { cashIn, cashOut };
 }
 
 function drawerDay(day, receipts, spending, cashCounts) {
-  const flow = cashFlow(receipts.filter((sale) => sale.day === day), spending.filter((expense) => expense.day === day));
-  const { opening, counted } = cashCounts.get(day) ?? { opening: 0, counted: null };
-  const expected = opening + flow.movement;
-  return { day, ...flow, opening, counted, expected, difference: counted === null ? null : counted - expected };
+  const { cashIn, cashOut } = cashFlow(receipts.filter((sale) => sale.day === day), spending.filter((expense) => expense.day === day));
+  const { opening = 0, counted = null, bankDeposit = 0 } = cashCounts.get(day) ?? {};
+  const movement = cashIn - cashOut - bankDeposit;
+  const expected = opening + movement;
+  return { day, cashIn, cashOut, bankDeposit, movement, opening, counted, expected, difference: counted === null ? null : counted - expected };
 }
 
 function cashReport(day, start, end, receipts, spending, cashCounts) {
@@ -57,9 +58,13 @@ function cashReport(day, start, end, receipts, spending, cashCounts) {
   const items = Object.keys(saleItems).filter((type) => grouped.has(type)).map((type) => ({
     label: saleItems[type].label, ...grouped.get(type),
   }));
+  const daily = Array.from(days).sort().reverse().map((date) => drawerDay(date, receipts, spending, cashCounts));
+  const bankDeposit = daily.reduce((sum, entry) => sum + entry.bankDeposit, 0);
+  const { cashIn, cashOut } = cashFlow(receipts, spending);
   return {
-    ...cashFlow(receipts, spending), close: drawerDay(day, receipts, spending, cashCounts),
-    days: Array.from(days).sort().reverse().map((date) => drawerDay(date, receipts, spending, cashCounts)), items,
+    cashIn, cashOut, bankDeposit, movement: cashIn - cashOut - bankDeposit,
+    close: daily.find((entry) => entry.day === day) ?? drawerDay(day, receipts, spending, cashCounts),
+    days: daily, items,
   };
 }
 

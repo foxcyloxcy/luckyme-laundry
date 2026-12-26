@@ -144,4 +144,33 @@ test('Register access, atomic receipt edits, and daily reports', async (t) => {
   assert.equal(buildReport(day, 'week', await read('week')).cash.close.expected, 64375);
   await write('sales', saleId, { ...discountedSale, discount: 41900, payment: 'cash', confirmation: null });
   assert.equal(buildReport(day, 'day', await read()).cash.close.cashIn, 0);
+
+  const overview = async (day, period = 'day') =>
+    (await db.query('select public.luckyme_overview($1,$2) as result', [day, period])).rows[0].result;
+  await write('sales', '01a00000-0000-4000-a000-000000000001', {
+    day: '2003-12-21', payment: 'cash', note: '', lines: [{type: 'detergent-breeze', quantity: 8, unitPrice: 2300}],
+  });
+  const empty = await overview('2003-12-21');
+  assert.equal(buildReport('2003-12-21', 'day', empty).loadAverages, null);
+  await write('sales', '01a00000-0000-4000-a000-000000000002', {
+    day: '2003-12-22', payment: 'cash', note: '', lines: [
+      {type: 'full', quantity: 2, unitPrice: 19800},
+      {type: 'extra-dry', quantity: 3, unitPrice: 3000},
+    ],
+  });
+  await write('sales', '01a00000-0000-4000-a000-000000000003', {
+    day: '2004-01-05', payment: 'gcash', note: '', lines: [{type: 'dry', quantity: 4, unitPrice: 11900}],
+  });
+  const historical = await overview('2004-01-05', 'month');
+  assert.deepEqual(historical.loadHistory, {firstDay: '2003-12-22', total: 6});
+  const overviewReport = buildReport('2004-01-05', 'month', historical);
+  assert.deepEqual(overviewReport.loadAverages, {firstDay: '2003-12-22', week: 2, month: 3, year: 3});
+  assert.equal(overviewReport.totals.loads, 4);
+  assert.equal(overviewReport.trend.at(-1).dry, 4);
+  assert.equal((await overview('2003-12-28')).loadHistory.total, 2);
+
+  await login('stranger');
+  await assert.rejects(() => overview(day), {code: '42501'});
+  await login();
+  await assert.rejects(() => overview(day), {code: '42501'});
 });

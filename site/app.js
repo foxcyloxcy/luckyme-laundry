@@ -115,6 +115,7 @@ function showRegister() {
 async function load() {
   const currentRequest = ++requestNumber;
   const params = new URLSearchParams({ day: state.day, period: state.view === 'inventory' ? 'day' : state.period });
+  if (state.view === 'overview') params.set('overview', 'true');
   main.setAttribute('aria-busy', 'true');
   try {
     const data = await api('/api/shop?' + params);
@@ -138,17 +139,19 @@ function action(label, type, iconName = 'plus', className = 'primary') {
 function pageHeader(title, description, button = '') {
   return `<header class="page-header">
     <div class="page-heading"><h1>${title}</h1>
-      <p class="page-description">${description}</p></div>
+      ${description ? `<p class="page-description">${description}</p>` : ''}</div>
     ${button ? `<div class="header-actions">${button}</div>` : ''}
   </header>`;
 }
 
-function dateControls(data, withPeriods = true) {
+function dateControls(data, withPeriods = true, compactDate = false) {
   const periodName = data.period === 'day' ? 'day' : data.period;
+  const dateLabel = compactDate
+    ? formatted(data.day, { month: 'short', day: 'numeric', year: 'numeric' }) : fullDate(data.day);
   return `<div class="date-toolbar">
     <div class="date-picker" aria-label="Report date">
       <button class="icon-button" data-shift="-1" aria-label="Previous ${periodName}" ${data.start <= '2000-01-01' ? 'disabled' : ''}>${icon('left')}</button>
-      <label class="date-field">${icon('cal')}<span>${fullDate(data.day)}</span>
+      <label class="date-field">${icon('cal')}<span>${dateLabel}</span>
         <input type="date" id="view-date" aria-label="Choose report date" value="${data.day}" min="2000-01-01" max="${shopDate()}">
       </label>
       <button class="icon-button" data-shift="1" aria-label="Next ${periodName}" ${data.end >= shopDate() ? 'disabled' : ''}>${icon('right')}</button>
@@ -249,11 +252,26 @@ function recentActivity(data) {
   </section>`;
 }
 
+const averageNumber = new Intl.NumberFormat('en-PH', { maximumFractionDigits: 1 });
+
+function loadAverages(averages) {
+  const periods = { week: 'Per week', month: 'Per month', year: 'Per year' };
+  return `<section class="panel load-averages" aria-labelledby="load-averages-title">
+    <h2 id="load-averages-title">Average loads</h2>
+    <dl>${Object.entries(periods).map(([key, label]) => `<div>
+      <dt>${label}</dt><dd>${averages ? averageNumber.format(averages[key]) : '—'}</dd>
+    </div>`).join('')}</dl>
+    <p>${averages ? `Since ${fullDate(averages.firstDay)} · Includes partial periods`
+      : 'Averages appear after the first logged load.'}</p>
+  </section>`;
+}
+
 function overview(data) {
   const { totals } = data;
   const label = { day: 'Daily sales', week: 'Weekly sales', month: 'Monthly sales' }[data.period];
-  return `${pageHeader('Shop overview', 'Sales, machine cycles, and daily stock.', action('New sale', 'register'))}
-    ${dateControls(data)}
+  return `<div class="overview-page">
+    ${pageHeader('Shop overview', '', action('New sale', 'register'))}
+    ${dateControls(data, true, true)}
     <div class="overview-summary">
       <section class="sales-hero">
         <div class="hero-content"><span>${label} received</span><strong>${peso(data.payments.received)}</strong>
@@ -262,13 +280,16 @@ function overview(data) {
         <div class="hero-art" aria-hidden="true"><i></i><i></i><i></i><img class="hero-logo" src="./luckyme-washer.webp" alt="" width="164" height="164"></div>
       </section>
       <div class="metrics">
+        ${metric('sales', 'sky', totals.loads, 'Loads')}
         ${metric('washer', 'sky', totals.wash, 'Wash cycles')}
         ${metric('dry', 'gold', totals.dry, 'Dry cycles')}
         ${metric('expenses', 'coral', peso(totals.expenses), 'Expenses')}
       </div>
     </div>
-    <div class="overview-detail">${stockSnapshot(data)}${cycleChart(data.trend)}</div>
-    ${recentActivity(data)}`;
+    ${loadAverages(data.loadAverages)}
+    <div class="overview-detail">${cycleChart(data.trend)}${stockSnapshot(data)}</div>
+    ${recentActivity(data)}
+    </div>`;
 }
 
 function paymentBreakdown(data) {

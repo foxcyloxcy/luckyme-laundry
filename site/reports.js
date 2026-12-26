@@ -63,6 +63,22 @@ function cashReport(day, start, end, receipts, spending, cashCounts) {
   };
 }
 
+function loadAverages(day, history) {
+  if (!history?.firstDay) return null;
+  const { total, firstDay } = history;
+  const firstMonday = Date.parse(dateRange(firstDay, 'week').start);
+  const lastMonday = Date.parse(dateRange(day, 'week').start);
+  const weeks = (lastMonday - firstMonday) / (7 * 24 * 60 * 60 * 1000) + 1;
+  const yearDifference = Number(day.slice(0, 4)) - Number(firstDay.slice(0, 4));
+  const monthDifference = Number(day.slice(5, 7)) - Number(firstDay.slice(5, 7));
+  return {
+    firstDay,
+    week: total / weeks,
+    month: total / (yearDifference * 12 + monthDifference + 1),
+    year: total / (yearDifference + 1),
+  };
+}
+
 export function buildReport(day, period, data) {
   const { sales, expenses, openingDate, owner } = data;
   const stock = new Map(Object.entries(data.stock));
@@ -79,6 +95,7 @@ export function buildReport(day, period, data) {
   ]));
   return {
     day, period, start, end, dailyWash: dailyTotals.wash, openingDate, owner, inventory, sales: orders, expenses: spending,
+    loadAverages: loadAverages(day, data.loadHistory),
     cash: cashReport(day, start, end, orders, spending, cashCounts),
     payments: paymentReport(orders),
     totals: { ...cycleTotals(orders), expenses: spending.reduce((sum, expense) => sum + expense.amount, 0) },

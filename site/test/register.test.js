@@ -147,6 +147,8 @@ test('Register access, atomic receipt edits, and daily reports', async (t) => {
 
   const overview = async (day, period = 'day') =>
     (await db.query('select public.luckyme_overview($1,$2) as result', [day, period])).rows[0].result;
+  const writeInventory = async (day, counts) =>
+    (await db.query('select public.luckyme_write_inventory($1,$2) as result', [day, JSON.stringify(counts)])).rows[0].result;
   await write('sales', '01a00000-0000-4000-a000-000000000001', {
     day: '2003-12-21', payment: 'cash', note: '', lines: [{type: 'detergent-breeze', quantity: 8, unitPrice: 2300}],
   });
@@ -169,8 +171,46 @@ test('Register access, atomic receipt edits, and daily reports', async (t) => {
   assert.equal(overviewReport.trend.at(-1).dry, 4);
   assert.equal((await overview('2003-12-28')).loadHistory.total, 2);
 
+  await login('staff');
+  await writeInventory('2004-01-04', {
+    detergent: {starting: 20, closing: 15, waste: 2},
+    fabcon: {starting: 18, closing: 12, waste: 3},
+  });
+  const counts = {detergent: {starting: null, closing: 12, waste: 3}, fabcon: {starting: null, closing: 11, waste: 1}};
+  await writeInventory('2004-01-05', counts);
+  await writeInventory('2004-01-06', {
+    detergent: {starting: null, closing: null, waste: 1},
+    fabcon: {starting: null, closing: null, waste: 0},
+  });
+  await writeInventory('2004-01-12', {
+    detergent: {starting: null, closing: null, waste: 2},
+    fabcon: {starting: null, closing: null, waste: 0},
+  });
+  await assert.rejects(() => writeInventory('2004-01-05', { ...counts, fabcon: { ...counts.fabcon, waste: -1 } }), {code: '22023'});
+  await assert.rejects(() => writeInventory('2004-01-05', { ...counts, fabcon: { ...counts.fabcon, waste: 1.5 } }), {code: '22023'});
+
+  // Older register tabs can save counts without overwriting recorded waste.
+  await write('inventory', '2004-01-05', {
+    detergent: {starting: null, closing: 12}, fabcon: {starting: null, closing: 11},
+  });
+  const dayWithWaste = buildReport('2004-01-05', 'day', await overview('2004-01-05'));
+  assert.equal(dayWithWaste.inventory.detergent.opening, 15);
+  assert.equal(dayWithWaste.inventory.detergent.waste, 3);
+  assert.equal(dayWithWaste.inventory.detergent.washDoses, 0);
+  assert.equal(dayWithWaste.inventory.fabcon.washDoses, 0);
+  assert.deepEqual(dayWithWaste.wasteTotals, {detergent: 3, fabcon: 1});
+  assert.deepEqual((await overview('2004-01-05', 'week')).wasteTotals, {detergent: 4, fabcon: 1});
+  assert.deepEqual((await overview('2004-01-05', 'month')).wasteTotals, {detergent: 8, fabcon: 4});
+  const followingDay = buildReport('2004-01-06', 'day', await overview('2004-01-06'));
+  assert.equal(followingDay.inventory.detergent.opening, 12);
+  assert.equal(followingDay.inventory.detergent.washDoses, null);
+  await writeInventory('2004-01-05', { ...counts, detergent: { ...counts.detergent, waste: 0 } });
+  assert.equal((await overview('2004-01-05')).wasteTotals.detergent, 0);
+
   await login('stranger');
   await assert.rejects(() => overview(day), {code: '42501'});
+  await assert.rejects(() => writeInventory(day, counts), {code: '42501'});
   await login();
   await assert.rejects(() => overview(day), {code: '42501'});
+  await assert.rejects(() => writeInventory(day, counts), {code: '42501'});
 });

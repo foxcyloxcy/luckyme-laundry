@@ -91,10 +91,11 @@ export function buildReport(day, period, data) {
   const previousStock = stock.get(shiftDay(day, -1));
   const inventory = Object.fromEntries(Object.keys(supplies).map((key) => [
     key, reconcile(previousStock?.[key].closing ?? null, dayStock?.[key].starting ?? null,
-      dayStock?.[key].closing ?? null, dailyTotals[key], dailyTotals.wash),
+      dayStock?.[key].closing ?? null, dailyTotals[key], dailyTotals.wash, dayStock?.[key].waste ?? 0),
   ]));
   return {
     day, period, start, end, dailyWash: dailyTotals.wash, openingDate, owner, inventory, sales: orders, expenses: spending,
+    wasteTotals: data.wasteTotals ?? { detergent: 0, fabcon: 0 },
     loadAverages: loadAverages(day, data.loadHistory),
     cash: cashReport(day, start, end, orders, spending, cashCounts),
     payments: paymentReport(orders),

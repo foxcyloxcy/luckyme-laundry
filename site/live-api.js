@@ -21,9 +21,10 @@ export async function api(path, options) {
   }
   const [, scope, resource, id] = url.pathname.split('/');
   if (scope !== 'api' || options?.method !== 'PUT') throw Error('Unknown register request.');
-  const { data, error } = await supabase.rpc('luckyme_write_v2', {
-    p_resource: resource, p_id: id ?? null, p_data: JSON.parse(options.body),
-  });
+  const entry = JSON.parse(options.body);
+  const { data, error } = resource === 'inventory'
+    ? await supabase.rpc('luckyme_write_inventory', { p_day: id, p_data: entry })
+    : await supabase.rpc('luckyme_write_v2', { p_resource: resource, p_id: id ?? null, p_data: entry });
   if (error) throw error;
   return data;
 }

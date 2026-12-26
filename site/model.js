@@ -111,8 +111,8 @@ export function saleTotals(lines, discount = 0) {
   return totals;
 }
 
-export function reconcile(carried, starting, closing, addOns, loggedWash) {
+export function reconcile(carried, starting, closing, addOns, loggedWash, waste = 0) {
   const opening = starting ?? carried;
-  const washDoses = opening === null || closing === null ? null : opening - closing - addOns;
-  return { carried, starting, opening, closing, addOns, washDoses, difference: washDoses === null ? null : washDoses - loggedWash };
+  const washDoses = opening === null || closing === null ? null : opening - closing - addOns - waste;
+  return { carried, starting, opening, closing, addOns, waste, washDoses, difference: washDoses === null ? null : washDoses - loggedWash };
 }

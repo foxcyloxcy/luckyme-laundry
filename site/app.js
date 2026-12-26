@@ -114,7 +114,7 @@ function showRegister() {
 
 async function load() {
   const currentRequest = ++requestNumber;
-  const params = new URLSearchParams({ day: state.day, period: state.view === 'inventory' ? 'day' : state.period });
+  const params = new URLSearchParams({ day: state.day, period: state.period });
   if (state.view === 'overview') params.set('overview', 'true');
   main.setAttribute('aria-busy', 'true');
   try {
@@ -193,6 +193,17 @@ function cycleChart(trend) {
   </section>`;
 }
 
+function wasteSummary(data) {
+  const title = { day: 'Daily waste', week: 'Weekly waste', month: 'Monthly waste' }[data.period];
+  return `<div class="waste-summary">
+    <h3>${title}</h3>
+    <dl>${Object.entries(supplies).map(([key, label]) => {
+      const amount = data.wasteTotals[key];
+      return `<div><dt>${label}</dt><dd>${amount} ${amount === 1 ? 'dose' : 'doses'}</dd></div>`;
+    }).join('')}</dl>
+  </div>`;
+}
+
 function stockSnapshot(data) {
   const count = Object.values(data.inventory).filter((item) => item.closing !== null).length;
   return `<section class="panel stock-panel">
@@ -205,6 +216,7 @@ function stockSnapshot(data) {
           <strong>${data.inventory[key].closing === null ? 'Pending' : escapeHtml(data.inventory[key].closing) + ' doses'}</strong>
         </div>`).join('')}
     </div>
+    ${wasteSummary(data)}
     <button class="text-button" data-view="inventory">${count < 2 ? 'Enter closing counts' : 'Review closing counts'} ${icon('arrow')}</button>
   </section>`;
 }
@@ -576,13 +588,17 @@ function cashView(data) {
 
 function inventoryPanel(data) {
   return `${pageHeader('Inventory', 'Count detergent and Fabcon in doses.', action('Edit counts', 'stock', 'edit'))}
-    ${dateControls(data, false)}
+    ${dateControls(data)}
+    ${data.period === 'day' ? '' : `<section class="panel inventory-waste-panel">${wasteSummary(data)}</section>`}
     <div class="inventory-grid">
     ${Object.entries(supplies).map(([key, label]) => {
       const item = data.inventory[key];
       let comparison = 'A starting count and a closing count are needed to compare usage.';
       let status = 'pending';
-      if (item.difference === 0) {
+      if (item.washDoses !== null && item.washDoses < 0) {
+        comparison = 'Closing count, add-ons, and waste exceed the starting count. Check the entered counts.';
+        status = 'variance';
+      } else if (item.difference === 0) {
         comparison = 'Matches logged wash cycles';
         status = 'matched';
       } else if (item.difference !== null) {
@@ -590,18 +606,19 @@ function inventoryPanel(data) {
         status = 'variance';
       }
       return `<section class="panel inventory-card">
-        <div class="panel-heading"><div class="heading-icon"><span class="tile-icon ${key === 'detergent' ? 'sky' : 'gold'}">${icon(key === 'detergent' ? 'drop' : 'flower')}</span><h2>${label}</h2></div></div>
+        <div class="panel-heading"><div class="heading-icon"><span class="tile-icon ${key === 'detergent' ? 'sky' : 'gold'}">${icon(key === 'detergent' ? 'drop' : 'flower')}</span><div><h2>${label}</h2>${data.period === 'day' ? '' : `<p>${fullDate(data.day)} counts</p>`}</div></div></div>
         <dl><div><dt>Starting count</dt><dd>${item.opening ?? 'Pending'}</dd></div>
           <div><dt>Closing count</dt><dd>${item.closing ?? 'Pending'}</dd></div>
           <div><dt>Add-on doses sold</dt><dd>${item.addOns}</dd></div>
-          <div><dt>Doses used for washes</dt><dd>${item.washDoses ?? 'Pending'}</dd></div>
+          <div><dt>Waste (doses)</dt><dd>${item.waste}</dd></div>
+          <div><dt>Doses used for washes</dt><dd>${item.washDoses === null ? 'Pending' : item.washDoses < 0 ? 'Check counts' : item.washDoses}</dd></div>
           <div><dt>Logged wash cycles</dt><dd>${data.dailyWash}</dd></div>
         </dl>
         <p class="comparison ${status}">${escapeHtml(comparison)}</p>
       </section>`;
     }).join('')}
     </div>
-    <p class="inventory-note">Today’s closing count carries forward as tomorrow’s starting count. Wash doses are estimated from the starting count minus the closing count and add-on doses sold.</p>`;
+    <p class="inventory-note">Today’s closing count carries forward as tomorrow’s starting count. Estimated wash doses equal the starting count minus the closing count, add-ons sold, and waste.</p>`;
 }
 
 function render() {
@@ -770,6 +787,9 @@ function stockFields(data) {
         detail: 'Leave blank to carry forward the previous close.',
       })}
       ${field('Closing count', key + 'Closing', data.inventory[key].closing ?? '', { max: 1000000, required: false, detail: 'Leave blank if still pending.' })}
+      ${field('Waste (doses)', key + 'Waste', data.inventory[key].waste || '', {
+        max: 1000000, required: false, placeholder: '0', detail: 'Doses spilled or discarded today.',
+      })}
     </div><div class="item-total"><span>Add-on doses sold</span><strong>${data.inventory[key].addOns}</strong></div></fieldset>`).join('')}`;
 }
 
@@ -1156,7 +1176,7 @@ dialog.addEventListener('submit', async (event) => {
     endpoint = '/api/inventory/' + day;
     const count = (name) => raw[name] === '' ? null : Number(raw[name]);
     data = Object.fromEntries(Object.keys(supplies).map((key) => [
-      key, { starting: count(key + 'Starting'), closing: count(key + 'Closing') },
+      key, { starting: count(key + 'Starting'), closing: count(key + 'Closing'), waste: count(key + 'Waste') ?? 0 },
     ]));
   }
   if (type === 'cash-count') {

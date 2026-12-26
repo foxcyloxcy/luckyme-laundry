@@ -69,6 +69,17 @@ test('Register access, atomic receipt edits, and daily reports', async (t) => {
   }
   apiVersion = '_v2';
   await login('owner');
+  for (const version of ['', '_v2']) {
+    apiVersion = version;
+    // Hosted PostgreSQL rejects an update without a row filter.
+    const [{ definition }] = (await db.query('select pg_get_functiondef($1::regprocedure) as definition',
+      [`public.luckyme_write${version}(text,text,jsonb)`])).rows;
+    assert.match(definition, /update luckyme\.settings set opening_date[^;]+where singleton = true;/);
+    await write('settings', null, {openingDate: ''});
+    assert.equal((await read()).openingDate, '');
+    await write('settings', null, {openingDate: day});
+    assert.equal((await read()).openingDate, day);
+  }
   assert.equal((await read()).sales[0].discount, 0);
   await write('sales', saleId, sale);
   await assert.rejects(() => write('sales', secondId, {

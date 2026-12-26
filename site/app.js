@@ -1,4 +1,5 @@
 import { api, auth } from './live-api.js';
+import { registerError } from './errors.js';
 import { addOns, expenseCategories, lineTotals, machineShortcuts, paymentMethods, peso, saleItems, salePaid, saleTotals, servicePrice, services, shiftDay, shopDate, supplies, supplyOptions } from './model.js';
 
 const paths = {
@@ -96,7 +97,7 @@ function showSignIn(createAccount = false, feedback = '') {
       <label class="field"><span>Email</span><input type="email" name="email" autocomplete="username" required></label>
       <label class="field"><span>Password</span><input type="password" name="password" required
         autocomplete="${createAccount ? 'new-password' : 'current-password'}" ${createAccount ? 'minlength="12"' : ''}></label>
-      <p class="form-error" role="status" ${feedback ? '' : 'hidden'}>${escapeHtml(feedback)}</p>
+      <p class="form-error" role="alert" ${feedback ? '' : 'hidden'}>${escapeHtml(feedback)}</p>
       <button class="button primary" type="submit">${createAccount ? 'Create login' : 'Sign in'}</button>
       <button class="text-button" type="button" data-action="${createAccount ? 'login-mode' : 'signup-mode'}">
         ${createAccount ? 'Back to sign in' : 'Set up staff login'}
@@ -123,8 +124,8 @@ async function load() {
   } catch (error) {
     if (currentRequest !== requestNumber) return;
     state.data = null;
-    main.innerHTML = `<div class="panel loading"><h1>Couldn’t load shop records</h1>
-      <p>${escapeHtml(error.message)}</p><button class="button primary" data-action="reload">Try again</button></div>`;
+    main.innerHTML = `<div class="panel loading"><div role="alert"><h1>Couldn’t load shop records</h1>
+      <p>${escapeHtml(registerError(error, 'read'))}</p></div><button class="button primary" data-action="reload">Try again</button></div>`;
   } finally {
     if (currentRequest === requestNumber) main.setAttribute('aria-busy', 'false');
   }
@@ -610,7 +611,7 @@ function selectField(label, name, options, selected) {
 }
 
 const priceInput = { max: 100000, step: 0.01 };
-const notesField = (label, value) => `<label class="field"><span>${label}</span><textarea name="note" rows="2" maxlength="240">${escapeHtml(value)}</textarea></label>`;
+const notesField = (label, value, required = false) => `<label class="field"><span>${label}</span><textarea name="note" rows="2" maxlength="240" ${required ? 'required' : ''}>${escapeHtml(value)}</textarea></label>`;
 
 function discountField(discount) {
   return `<div class="sale-discount">
@@ -701,7 +702,7 @@ function paymentConfirmationFields(confirmation) {
     <label class="confirm-payment"><input type="checkbox" name="confirmPayment" ${confirmation ? 'checked' : ''}>Confirm funds received</label>
     <p class="form-context">Match the amount and reference against the receiving account.</p>
     <div class="payment-confirmation-fields" hidden>
-      ${field('Amount received (₱)', 'receivedAmount', confirmation ? confirmation.amount / 100 : '', { max: 1000000000, step: 0.01 })}
+      ${field('Amount received (₱)', 'receivedAmount', confirmation ? confirmation.amount / 100 : '', { max: 10000000, step: 0.01 })}
       <label class="field"><span>Payment reference</span>
         <input type="text" name="paymentReference" maxlength="64" value="${escapeHtml(confirmation?.reference ?? '')}">
       </label>
@@ -727,7 +728,7 @@ function expenseFields(record) {
     ${field('Expense date', 'day', record?.day ?? state.day, { type: 'date' })}
     ${field('Amount (₱)', 'amount', record ? record.amount / 100 : '', { min: 0.01, max: 1000000, step: 0.01 })}
     ${selectField('Payment method', 'payment', paymentMethods, record?.payment ?? 'cash')}
-  </div>${notesField('What was it for?', record?.note ?? '')}`;
+  </div>${notesField('What was it for?', record?.note ?? '', true)}`;
 }
 
 function cashCountFields(data) {
@@ -866,12 +867,12 @@ function openForm(type, id, draft) {
   if (type === 'stock') fields = stockFields(state.data);
   if (type === 'cash-count') fields = cashCountFields(state.data);
   if (type === 'settings') fields = `
-    <div class="settings-prices"><span>Full service <b>₱198</b></span><span>Wash only <b>₱99</b></span><span>Dry + Fold <b>₱119</b></span></div>
+    <div class="settings-prices"><span>Full service <b>${peso(servicePrice('full', shopDate(), state.data.openingDate))}</b></span><span>Wash only <b>₱99</b></span><span>Dry + Fold <b>₱119</b></span></div>
     ${field('Shop opening date', 'openingDate', state.data.openingDate, { type: 'date', required: false,
       detail: 'Set the opening date to apply ₱188 full-service pricing for the first 60 days.' })}`;
   dialog.innerHTML = `<form data-form="${type}" data-id="${record?.id ?? newId()}" data-day="${state.day}" ${draft ? 'data-checkout' : ''}>
     <div class="dialog-header"><h2 id="entry-title">${label}</h2><button type="button" class="icon-button" data-action="close" aria-label="Close">${icon('close')}</button></div>
-    <div class="dialog-body">${fields}<p class="form-error" role="alert" hidden></p></div>
+    <div class="dialog-body">${fields}<p class="form-error" data-save-error role="alert" hidden></p></div>
     <div class="dialog-footer">
       ${type === 'sale' ? `<div class="sale-total" aria-live="polite"><span data-sale-total-label>Total</span>
         <strong data-sale-amount></strong><span data-sale-cycles></span></div>` : ''}
@@ -928,8 +929,8 @@ document.addEventListener('click', (event) => {
   }
   if (command === 'sign-out') {
     auth.signOut({ scope: 'local' }).then(({ error }) => {
-      if (error) toast(error.message);
-    });
+      if (error) throw error;
+    }).catch((error) => toast(registerError(error, 'signout')));
     return;
   }
   if (salesView || command === 'register') {
@@ -1116,7 +1117,7 @@ dialog.addEventListener('submit', async (event) => {
   const submit = form.querySelector('[type=submit]');
   if (submit.disabled) return;
   const raw = Object.fromEntries(new FormData(form));
-  const errorNode = form.querySelector('.form-error');
+  const errorNode = form.querySelector('[data-save-error]');
   let endpoint;
   let data;
   if (type === 'sale') {
@@ -1156,7 +1157,7 @@ dialog.addEventListener('submit', async (event) => {
     if (data.day) state.day = data.day;
     await load();
   } catch (error) {
-    errorNode.textContent = error.message;
+    errorNode.textContent = registerError(error, type);
     errorNode.hidden = false;
     errorNode.scrollIntoView({ block: 'nearest' });
   } finally {
@@ -1173,19 +1174,19 @@ main.addEventListener('submit', async (event) => {
   if (submit.disabled) return;
   const input = Object.fromEntries(new FormData(form));
   const credentials = { email: input.email.trim(), password: input.password };
-  const status = form.querySelector('[role="status"]');
+  const status = form.querySelector('[role="alert"]');
+  const createAccount = form.dataset.account === 'signup';
   submit.disabled = true;
   status.hidden = true;
   try {
-    const createAccount = form.dataset.account === 'signup';
     const { data, error } = createAccount
       ? await auth.signUp({ ...credentials, options: { emailRedirectTo: new URL('.', location.href).href } })
       : await auth.signInWithPassword(credentials);
     if (error) throw error;
     if (data.session) showRegister();
-    else showSignIn(false, 'Check your email to confirm this login, then sign in.');
+    else showSignIn(false, 'Check your email for a confirmation link. If it doesn’t arrive, ask the shop owner to set up your login.');
   } catch (error) {
-    status.textContent = error.message || 'Unable to contact the login service.';
+    status.textContent = registerError(error, createAccount ? 'signup' : 'signin');
     status.hidden = false;
   } finally {
     submit.disabled = false;
@@ -1196,6 +1197,7 @@ auth.onAuthStateChange((event) => {
   if (event === 'SIGNED_OUT') showSignIn();
 });
 auth.getSession().then(({ data, error }) => {
+  if (error) throw error;
   if (data.session) showRegister();
-  else showSignIn(false, error?.message ?? '');
-}).catch(() => showSignIn(false, 'Unable to contact the login service.'));
+  else showSignIn();
+}).catch((error) => showSignIn(false, registerError(error, 'session')));

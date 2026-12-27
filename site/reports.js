@@ -99,6 +99,8 @@ export function buildReport(day, period, data) {
       ...reconcile(previousStock?.[key].closing ?? null, dayStock?.[key].starting ?? null,
         dayStock?.[key].closing ?? null, dailyTotals[key], dailyTotals.wash, dayStock?.[key].waste ?? 0),
       startingBreakdown: dayStock?.[key].startingBreakdown ?? {},
+      carriedBreakdown: dayStock?.[key].starting == null ? previousStock?.[key].closingBreakdown ?? {} : {},
+      closingBreakdown: dayStock?.[key].closingBreakdown ?? {},
     },
   ]));
   return {

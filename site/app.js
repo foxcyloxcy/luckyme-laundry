@@ -588,16 +588,19 @@ function cashView(data) {
     </div>`;
 }
 
-function startingCount(key, { opening, startingBreakdown }) {
-  const products = Object.entries(inventoryProducts[key]).filter(([code]) => Object.hasOwn(startingBreakdown, code));
-  return `<details class="starting-count">
-    <summary><span>Starting count</span><strong>${opening ?? 'Pending'} ${icon('right')}</strong></summary>
-    ${products.length ? `<ul>${products.map(([code, label]) => `<li><span>${label}</span><b>${startingBreakdown[code]}</b></li>`).join('')}</ul>`
+function stockCount(key, label, total, breakdown) {
+  const products = Object.entries(inventoryProducts[key]).filter(([code]) => Object.hasOwn(breakdown, code));
+  return `<details class="stock-count">
+    <summary><span>${label}</span><strong>${total ?? 'Pending'} ${icon('right')}</strong></summary>
+    ${products.length ? `<ul>${products.map(([code, label]) => `<li><span>${label}</span><b>${breakdown[code]}</b></li>`).join('')}</ul>`
       : '<p>No product breakdown recorded for this date.</p>'}
   </details>`;
 }
 
 function inventoryPanel(data) {
+  const { detergent, fabcon } = data.inventory;
+  const pairing = [detergent.washDoses, fabcon.washDoses].every((doses) => doses !== null && doses >= 0)
+    ? fabcon.washDoses - detergent.washDoses : null;
   return `${pageHeader('Inventory', 'Count detergent and Fabcon in doses.', action('Edit counts', 'stock', 'edit'))}
     ${dateControls(data)}
     ${data.period === 'day' ? '' : `<section class="panel inventory-waste-panel">${wasteSummary(data)}</section>`}
@@ -618,19 +621,21 @@ function inventoryPanel(data) {
       }
       return `<section class="panel inventory-card">
         <div class="panel-heading"><div class="heading-icon"><span class="tile-icon ${key === 'detergent' ? 'sky' : 'gold'}">${icon(key === 'detergent' ? 'drop' : 'flower')}</span><div><h2>${label}</h2>${data.period === 'day' ? '' : `<p>${fullDate(data.day)} counts</p>`}</div></div></div>
-        ${startingCount(key, item)}
+        ${stockCount(key, 'Starting count', item.opening, item.starting === null ? item.carriedBreakdown : item.startingBreakdown)}
+        ${stockCount(key, 'Closing count', item.closing, item.closingBreakdown)}
         <dl>
-          <div><dt>Closing count</dt><dd>${item.closing ?? 'Pending'}</dd></div>
           <div><dt>Add-on doses sold</dt><dd>${item.addOns}</dd></div>
           <div><dt>Waste (doses)</dt><dd>${item.waste}</dd></div>
           <div><dt>Doses used for washes</dt><dd>${item.washDoses === null ? 'Pending' : item.washDoses < 0 ? 'Check counts' : item.washDoses}</dd></div>
-          <div><dt>Logged wash cycles</dt><dd>${data.dailyWash}</dd></div>
+          <div><dt>Expected wash doses</dt><dd>${data.dailyWash}</dd></div>
         </dl>
         <p class="comparison ${status}">${escapeHtml(comparison)}</p>
       </section>`;
     }).join('')}
     </div>
-    <p class="inventory-note">Today’s closing count carries forward as tomorrow’s starting count. Estimated wash doses equal the starting count minus the closing count, add-ons sold, and waste.</p>`;
+    <p class="inventory-note">Each logged wash expects one dose of detergent and one dose of fabcon. Estimated wash doses equal starting stock minus closing stock, add-ons sold, and waste.</p>
+    ${pairing ? `<p class="comparison variance">Estimated fabcon use is ${Math.abs(pairing)} ${Math.abs(pairing) === 1 ? 'dose' : 'doses'} ${pairing < 0 ? 'lower' : 'higher'} than detergent use. Check the physical counts.</p>` : ''}
+    <p class="inventory-note">The closing count and product breakdown carry forward to the next day.</p>`;
 }
 
 function render() {
@@ -794,26 +799,36 @@ function cashCountFields(data) {
     })}`;
 }
 
+const stockCountInput = { max: 1000000, required: false };
+
+function stockProductFields(key, label, kind, totalField, counts, carried = {}) {
+  return `<details class="product-count-form" data-count-total="${totalField}">
+    <summary>${label} count by product ${icon('right')}</summary>
+    <p class="form-context">Enter the full product count to calculate the ${label.toLowerCase()} total.</p>
+    <div class="form-grid">
+      ${Object.entries(inventoryProducts[key]).map(([code, name]) =>
+        field(name, `${key}-${kind}-${code}`, counts[code] ?? '', {
+          ...stockCountInput, placeholder: carried[code] === undefined ? '' : String(carried[code]),
+        })).join('')}
+    </div>
+  </details>`;
+}
+
 function stockFields(data) {
-  const countInput = { max: 1000000, required: false };
   return `<p class="form-context">${fullDate(data.day)} · One dose is one standard wash portion.</p>${Object.entries(supplies).map(([key, label]) => {
-    const { starting, startingBreakdown, carried, closing, waste, addOns } = data.inventory[key];
-    return `<fieldset data-stock-supply="${key}"><legend>${label}</legend><div class="form-grid">
+    const { starting, startingBreakdown, carried, carriedBreakdown, closing, closingBreakdown, waste, addOns } = data.inventory[key];
+    return `<fieldset><legend>${label}</legend><div class="form-grid">
         ${field('Starting count', key + 'Starting', starting ?? '', {
-          ...countInput, readOnly: Object.keys(startingBreakdown).length > 0, placeholder: carried === null ? 'Pending' : String(carried),
+          ...stockCountInput, readOnly: Object.keys(startingBreakdown).length > 0, placeholder: carried === null ? 'Pending' : String(carried),
           detail: 'Leave blank to use the previous close.',
         })}
-        ${field('Closing count', key + 'Closing', closing ?? '', { ...countInput, detail: 'Leave blank if still pending.' })}
-        ${field('Waste (doses)', key + 'Waste', waste || '', { ...countInput, placeholder: '0', detail: 'Spilled or discarded doses.' })}
+        ${field('Closing count', key + 'Closing', closing ?? '', {
+          ...stockCountInput, readOnly: Object.keys(closingBreakdown).length > 0, detail: 'Leave blank if still pending.',
+        })}
+        ${field('Waste (doses)', key + 'Waste', waste || '', { ...stockCountInput, placeholder: '0', detail: 'Spilled or discarded doses.' })}
       </div>
-      <details class="start-count-form">
-        <summary>Starting count by product ${icon('right')}</summary>
-        <p class="form-context">Enter the product counts to calculate the starting total.</p>
-        <div class="form-grid">
-          ${Object.entries(inventoryProducts[key]).map(([code, name]) =>
-            field(name, `${key}-start-${code}`, startingBreakdown[code] ?? '', countInput)).join('')}
-        </div>
-      </details>
+      ${stockProductFields(key, 'Starting', 'start', key + 'Starting', startingBreakdown, carriedBreakdown)}
+      ${stockProductFields(key, 'Closing', 'close', key + 'Closing', closingBreakdown)}
       <div class="item-total"><span>Add-on doses sold</span><strong>${addOns}</strong></div></fieldset>`;
   }).join('')}`;
 }
@@ -1109,7 +1124,7 @@ document.addEventListener('change', (event) => {
 });
 
 dialog.addEventListener('invalid', (event) => {
-  const disclosure = event.target.closest('.checkout-sale-details, .start-count-form');
+  const disclosure = event.target.closest('.checkout-sale-details, .product-count-form');
   if (disclosure) disclosure.open = true;
 }, true);
 
@@ -1143,13 +1158,13 @@ dialog.addEventListener('click', (event) => {
 
 dialog.addEventListener('input', (event) => {
   const input = event.target;
-  const productCounts = input.closest('.start-count-form');
+  const productCounts = input.closest('.product-count-form');
   if (productCounts) {
-    const { stockSupply } = productCounts.closest('[data-stock-supply]').dataset;
-    const starting = input.form.elements[stockSupply + 'Starting'];
+    const total = input.form.elements[productCounts.dataset.countTotal];
     const entered = Array.from(productCounts.querySelectorAll('input')).filter((field) => field.value !== '');
-    starting.readOnly = entered.length > 0;
-    starting.value = entered.length ? entered.reduce((sum, field) => sum + Number(field.value), 0) : '';
+    if (!total.readOnly) productCounts.dataset.manualTotal = total.value;
+    total.readOnly = entered.length > 0;
+    total.value = entered.length ? entered.reduce((sum, field) => sum + Number(field.value), 0) : productCounts.dataset.manualTotal ?? '';
     return;
   }
   if (input.name === 'discount' && input.form.dataset.form === 'sale') {
@@ -1209,11 +1224,12 @@ dialog.addEventListener('submit', async (event) => {
   if (type === 'stock') {
     endpoint = '/api/inventory/' + day;
     const count = (name) => raw[name] === '' ? null : Number(raw[name]);
-    data = Object.fromEntries(Object.keys(supplies).map((key) => {
-      const productCounts = Object.keys(inventoryProducts[key]).map((code) => [code, count(`${key}-start-${code}`)]);
-      const startingBreakdown = Object.fromEntries(productCounts.filter(([, value]) => value !== null));
-      return [key, { starting: count(key + 'Starting'), closing: count(key + 'Closing'), waste: count(key + 'Waste') ?? 0, startingBreakdown }];
-    }));
+    const breakdown = (key, kind) => Object.fromEntries(Object.keys(inventoryProducts[key])
+      .map((code) => [code, count(`${key}-${kind}-${code}`)]).filter(([, value]) => value !== null));
+    data = Object.fromEntries(Object.keys(supplies).map((key) => [key, {
+      starting: count(key + 'Starting'), closing: count(key + 'Closing'), waste: count(key + 'Waste') ?? 0,
+      startingBreakdown: breakdown(key, 'start'), closingBreakdown: breakdown(key, 'close'),
+    }]));
   }
   if (type === 'cash-count') {
     endpoint = '/api/cash/' + day;

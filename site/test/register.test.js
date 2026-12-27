@@ -238,6 +238,32 @@ test('Register access, atomic receipt edits, and daily reports', async (t) => {
   assert.equal(carriedProductDay.inventory.detergent.opening, 35);
   assert.deepEqual(carriedProductDay.inventory.detergent.startingBreakdown, {});
 
+  const recordedCloseDay = '2004-01-21';
+  const itemizedClose = {
+    detergent: {starting: 229, closingBreakdown: {ariel: 34, breeze: 24, wings: 97, surf: 28, tide: 28}, waste: 0},
+    fabcon: {starting: 128, closingBreakdown: {del: 30, 'downy-antibac': 21, 'downy-passion': 28, 'champion-antibac': 12, surf: 24}, waste: 0},
+  };
+  await writeInventory(recordedCloseDay, itemizedClose);
+  const recordedClose = buildReport(recordedCloseDay, 'day', await overview(recordedCloseDay));
+  assert.equal(recordedClose.inventory.detergent.closing, 211);
+  assert.equal(recordedClose.inventory.fabcon.closing, 115);
+  assert.deepEqual(recordedClose.inventory.fabcon.closingBreakdown, itemizedClose.fabcon.closingBreakdown);
+  await writeInventory(recordedCloseDay, {detergent: {starting: 229, closing: 211}, fabcon: {starting: 128, closing: 115}});
+  assert.equal((await overview(recordedCloseDay)).stock[recordedCloseDay].detergent.closingBreakdown.wings, 97);
+  const inheritedClose = buildReport('2004-01-22', 'day', await overview('2004-01-22'));
+  assert.equal(inheritedClose.inventory.detergent.opening, 211);
+  assert.equal(inheritedClose.inventory.fabcon.opening, 115);
+  assert.deepEqual(inheritedClose.inventory.detergent.carriedBreakdown, itemizedClose.detergent.closingBreakdown);
+  await writeInventory('2004-01-22', {detergent: {starting: 13}, fabcon: {starting: null}});
+  const override = buildReport('2004-01-22', 'day', await overview('2004-01-22'));
+  assert.deepEqual(override.inventory.detergent.carriedBreakdown, {});
+  assert.deepEqual(override.inventory.fabcon.carriedBreakdown, itemizedClose.fabcon.closingBreakdown);
+  await assert.rejects(() => writeInventory(recordedCloseDay, {
+    ...itemizedClose, detergent: {closingBreakdown: {ariel: -1}},
+  }), {code: '22023'});
+  await write('inventory', recordedCloseDay, {detergent: {starting: 229, closing: 210}, fabcon: {starting: 128, closing: 115}});
+  assert.deepEqual((await overview(recordedCloseDay)).stock[recordedCloseDay].detergent.closingBreakdown, {});
+
   const saveCashCount = async (day, count) =>
     (await db.query('select public.luckyme_write_cash_count($1,$2) as result', [day, JSON.stringify(count)])).rows[0].result;
   const depositDay = '2004-01-08';

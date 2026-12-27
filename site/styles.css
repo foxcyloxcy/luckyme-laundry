@@ -223,7 +223,21 @@ main { max-width: 1400px; margin: 0 auto; padding: 22px 16px calc(88px + env(saf
 .payment-pending { color: #865a06; }
 
 .heading-icon { display: flex; align-items: center; gap: 9px; }
-.inventory-card dl { margin: 12px 0 0; }
+.inventory-card dl { margin: 0; }
+.starting-count { margin-top: 8px; border-top: 1px solid var(--line); font-size: 13px; }
+.starting-count summary, .start-count-form summary {
+  display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  min-height: 44px; color: var(--blue); cursor: pointer; list-style: none;
+}
+.starting-count summary::-webkit-details-marker, .start-count-form summary::-webkit-details-marker { display: none; }
+.starting-count summary strong { display: flex; align-items: center; gap: 5px; }
+.starting-count summary .icon, .start-count-form summary .icon { width: 16px; height: 16px; }
+.starting-count[open] summary .icon, .start-count-form[open] summary .icon { transform: rotate(90deg); }
+.starting-count ul { list-style: none; margin: 0 0 8px; padding: 6px 9px; border-radius: 8px; background: var(--canvas); }
+.starting-count li { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; }
+.starting-count p { margin-bottom: 10px; color: var(--muted); }
+.start-count-form summary { font-size: 13px; font-weight: 650; }
+.start-count-form .form-context { margin-bottom: 8px; }
 .inventory-card dl div { display: flex; justify-content: space-between; gap: 10px; border-top: 1px solid var(--line); padding: 9px 0; font-size: 13px; }
 .inventory-card dt { color: var(--muted); }
 .inventory-card dd { margin: 0; text-align: right; font-weight: 650; }

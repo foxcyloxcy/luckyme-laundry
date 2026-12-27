@@ -13,6 +13,16 @@ export const services = {
 };
 
 export const supplies = { detergent: 'Detergent', fabcon: 'Fabcon' };
+export const inventoryProducts = {
+  detergent: { ariel: 'Ariel', breeze: 'Breeze', wings: 'Wings', surf: 'Surf detergent', tide: 'Tide' },
+  fabcon: {
+    del: 'Del',
+    'downy-antibac': 'Downy Antibac',
+    'downy-passion': 'Downy Passion',
+    'champion-antibac': 'Champion Antibac',
+    surf: 'Surf fabcon',
+  },
+};
 export const supplyOptions = {
   detergent: {
     'detergent-breeze': { label: 'Breeze', price: 2300 },

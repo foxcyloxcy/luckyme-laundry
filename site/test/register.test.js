@@ -207,6 +207,37 @@ test('Register access, atomic receipt edits, and daily reports', async (t) => {
   await writeInventory('2004-01-05', { ...counts, detergent: { ...counts.detergent, waste: 0 } });
   assert.equal((await overview('2004-01-05')).wasteTotals.detergent, 0);
 
+  const productDay = '2004-01-19';
+  const productCounts = {
+    detergent: {startingBreakdown: {ariel: 35, breeze: 24, wings: 114, surf: 28, tide: 28}, closing: 225, waste: 1},
+    fabcon: {startingBreakdown: {del: 30, 'downy-antibac': 28, 'downy-passion': 28, 'champion-antibac': 12, surf: 30}, closing: 125},
+  };
+  await writeInventory(productDay, productCounts);
+  const itemized = buildReport(productDay, 'day', await overview(productDay));
+  assert.equal(itemized.inventory.detergent.opening, 229);
+  assert.equal(itemized.inventory.fabcon.opening, 128);
+  assert.equal(itemized.inventory.detergent.washDoses, 3);
+  assert.deepEqual(itemized.inventory.fabcon.startingBreakdown, productCounts.fabcon.startingBreakdown);
+  await assert.rejects(() => writeInventory(productDay, {
+    ...productCounts, detergent: {startingBreakdown: {del: 30}},
+  }), {code: '22023'});
+  await assert.rejects(() => writeInventory(productDay, {
+    ...productCounts, detergent: {startingBreakdown: {ariel: -1}},
+  }), {code: '22023'});
+
+  await writeInventory(productDay, {detergent: {starting: 229, closing: 224}, fabcon: {starting: 128, closing: 124}});
+  assert.equal((await overview(productDay)).stock[productDay].detergent.startingBreakdown.wings, 114);
+  await writeInventory(productDay, { ...productCounts, detergent: {startingBreakdown: {ariel: 0}, closing: null} });
+  assert.equal((await overview(productDay)).stock[productDay].detergent.starting, 0);
+  await write('inventory', productDay, {detergent: {starting: 40, closing: 35}, fabcon: {starting: 128, closing: 124}});
+  const manual = (await overview(productDay)).stock[productDay];
+  assert.deepEqual(manual.detergent.startingBreakdown, {});
+  assert.equal(manual.detergent.starting, 40);
+  assert.equal(manual.fabcon.startingBreakdown.surf, 30);
+  const carriedProductDay = buildReport('2004-01-20', 'day', await overview('2004-01-20'));
+  assert.equal(carriedProductDay.inventory.detergent.opening, 35);
+  assert.deepEqual(carriedProductDay.inventory.detergent.startingBreakdown, {});
+
   const saveCashCount = async (day, count) =>
     (await db.query('select public.luckyme_write_cash_count($1,$2) as result', [day, JSON.stringify(count)])).rows[0].result;
   const depositDay = '2004-01-08';

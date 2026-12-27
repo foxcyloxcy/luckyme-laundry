@@ -6,7 +6,7 @@ The [live staff register](https://luckyme-laundry-register.luckyllemos0909.worke
 
 - **Sales** supports multiple service and add-on lines, manual peso discounts, Cash and GCash payment tracking, and manual confirmation of cashless payments.
 - **Pricing** uses the owner's opening date to apply the ₱188 full-service price for 60 days. The regular price is ₱198.
-- **Inventory** tracks starting, closing, and wasted doses for detergent and fabcon. The previous closing count carries into the next day. Estimated wash usage subtracts closing stock, add-ons sold, and waste from starting stock.
+- **Inventory** tracks starting, closing, and wasted doses for detergent and fabcon. Tap a starting total to view its product breakdown. Enter the product counts in Edit counts to calculate the total for that date. The previous closing total carries forward when the next starting count is blank. Estimated wash usage subtracts closing stock, add-ons sold, and waste from starting stock.
 - **Cash** records opening cash, the day's total cash bank deposits, and counted closing cash. Expected closing cash equals opening cash plus cash sales minus cash expenses and cash bank deposits. Deposits are shown separately in day, week, and month totals.
 - **Overview** shows loads, the 7-day machine-cycle chart, expense and payment totals, and average loads per week, month, and year from the first logged load. The averages include partial periods.
 

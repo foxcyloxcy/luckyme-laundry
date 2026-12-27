@@ -1,6 +1,6 @@
 import { api, auth } from './live-api.js';
 import { registerError } from './errors.js';
-import { addOns, expenseCategories, inventoryProducts, lineTotals, machineShortcuts, paymentMethods, peso, saleItems, salePaid, saleTotals, servicePrice, services, shiftDay, shopDate, supplies, supplyOptions } from './model.js';
+import { addOns, expenseCategories, inventoryProducts, lineTotals, machineShortcuts, paymentMethods, peso, saleItems, salePaid, saleTotals, servicePrice, services, shiftDay, shopDate, supplies, supplyOptions, supplyUses } from './model.js';
 
 const paths = {
   washer: '<rect x="3" y="2.5" width="18" height="19" rx="3"/><path d="M3 7.5h18M6.5 5h.2m3 0h.2"/><circle cx="12" cy="14" r="4"/><path d="M8.2 14q1.8-1.8 3.8 0t3.8 0"/>',
@@ -598,9 +598,6 @@ function stockCount(key, label, total, breakdown) {
 }
 
 function inventoryPanel(data) {
-  const { detergent, fabcon } = data.inventory;
-  const pairing = [detergent.washDoses, fabcon.washDoses].every((doses) => doses !== null && doses >= 0)
-    ? fabcon.washDoses - detergent.washDoses : null;
   return `${pageHeader('Inventory', 'Count detergent and Fabcon in doses.', action('Edit counts', 'stock', 'edit'))}
     ${dateControls(data)}
     ${data.period === 'day' ? '' : `<section class="panel inventory-waste-panel">${wasteSummary(data)}</section>`}
@@ -610,13 +607,13 @@ function inventoryPanel(data) {
       let comparison = 'A starting count and a closing count are needed to compare usage.';
       let status = 'pending';
       if (item.washDoses !== null && item.washDoses < 0) {
-        comparison = 'Closing count, add-ons, and waste exceed the starting count. Check the entered counts.';
+        comparison = 'Closing count, non-wash stock out, and waste exceed the starting count. Check the counts.';
         status = 'variance';
       } else if (item.difference === 0) {
-        comparison = 'Matches logged wash cycles';
+        comparison = 'Closing count matches expected stock';
         status = 'matched';
       } else if (item.difference !== null) {
-        comparison = `${Math.abs(item.difference)} ${Math.abs(item.difference) === 1 ? 'dose' : 'doses'} ${item.difference > 0 ? 'over' : 'under'} logged wash cycles`;
+        comparison = `${Math.abs(item.difference)} ${Math.abs(item.difference) === 1 ? 'dose' : 'doses'} ${item.difference < 0 ? 'more' : 'fewer'} in stock than expected`;
         status = 'variance';
       }
       return `<section class="panel inventory-card">
@@ -625,16 +622,20 @@ function inventoryPanel(data) {
         ${stockCount(key, 'Closing count', item.closing, item.closingBreakdown)}
         <dl>
           <div><dt>Add-on doses sold</dt><dd>${item.addOns}</dd></div>
+          ${item.usage.replacement ? `<div><dt>Paid replacements used in washes</dt><dd>${item.usage.replacement}</dd></div>` : ''}
+          ${item.extraDoses ? `<div><dt>Extra doses used in washes</dt><dd>${item.extraDoses}</dd></div>` : ''}
+          ${item.usage['take-home'] ? `<div><dt>Take-home doses</dt><dd>${item.usage['take-home']}</dd></div>` : ''}
+          ${item.usage.unclassified ? `<div><dt>Add-ons with usage unrecorded</dt><dd>${item.usage.unclassified}</dd></div>` : ''}
           <div><dt>Waste (doses)</dt><dd>${item.waste}</dd></div>
-          <div><dt>Doses used for washes</dt><dd>${item.washDoses === null ? 'Pending' : item.washDoses < 0 ? 'Check counts' : item.washDoses}</dd></div>
-          <div><dt>Expected wash doses</dt><dd>${data.dailyWash}</dd></div>
+          <div><dt>Estimated wash doses from stock</dt><dd>${item.washDoses === null ? 'Pending' : item.washDoses < 0 ? 'Check counts' : item.washDoses}</dd></div>
+          <div><dt>Expected wash doses</dt><dd>${item.expectedWashDoses}</dd></div>
+          <div><dt>Expected closing stock</dt><dd>${item.estimatedClosing ?? 'Pending'}</dd></div>
         </dl>
         <p class="comparison ${status}">${escapeHtml(comparison)}</p>
       </section>`;
     }).join('')}
     </div>
-    <p class="inventory-note">Each logged wash expects one dose of detergent and one dose of fabcon. Estimated wash doses equal starting stock minus closing stock, add-ons sold, and waste.</p>
-    ${pairing ? `<p class="comparison variance">Estimated fabcon use is ${Math.abs(pairing)} ${Math.abs(pairing) === 1 ? 'dose' : 'doses'} ${pairing < 0 ? 'lower' : 'higher'} than detergent use. Check the physical counts.</p>` : ''}
+    <p class="inventory-note">Each wash expects one dose of each supply. Replacements count toward that dose, and extras increase expected usage. Take-home and unclassified add-ons are counted as stock out.</p>
     <p class="inventory-note">The closing count and product breakdown carry forward to the next day.</p>`;
 }
 
@@ -706,6 +707,7 @@ function saleLineFields(day, type, line) {
       </div>
       ${field('Unit price (₱)', 'itemPrice', price == null ? '' : price / 100, priceInput)}
     </div>
+    <div data-supply-use ${saleItems[type]?.supply ? '' : 'hidden'}>${supplyUseField(line?.supplyUse)}</div>
     <p class="form-context" data-item-detail ${saleItems[type]?.detail ? '' : 'hidden'}>${saleItems[type]?.detail ?? ''}</p>
     <div class="form-grid item-cycles" hidden>
       ${field('Total wash cycles', 'itemWash', line?.wash ?? 0)}
@@ -713,6 +715,13 @@ function saleLineFields(day, type, line) {
     </div>
     <div class="item-total" hidden><span></span><strong></strong></div>
   </fieldset>`;
+}
+
+function supplyUseField(value, required = false) {
+  return `<label class="field"><span>Add-on use</span><select name="supplyUse" ${required ? 'required' : ''}>
+    <option value="">${required ? 'Choose use' : 'Usage not recorded'}</option>
+    ${Object.entries(supplyUses).map(([key, label]) => `<option value="${key}" ${key === value ? 'selected' : ''}>${label}</option>`).join('')}
+  </select></label>`;
 }
 
 function saleFields(record) {
@@ -816,7 +825,7 @@ function stockProductFields(key, label, kind, totalField, counts, carried = {}) 
 
 function stockFields(data) {
   return `<p class="form-context">${fullDate(data.day)} · One dose is one standard wash portion.</p>${Object.entries(supplies).map(([key, label]) => {
-    const { starting, startingBreakdown, carried, carriedBreakdown, closing, closingBreakdown, waste, addOns } = data.inventory[key];
+    const { starting, startingBreakdown, carried, carriedBreakdown, closing, closingBreakdown, waste, addOns, extraWashDoses } = data.inventory[key];
     return `<fieldset><legend>${label}</legend><div class="form-grid">
         ${field('Starting count', key + 'Starting', starting ?? '', {
           ...stockCountInput, readOnly: Object.keys(startingBreakdown).length > 0, placeholder: carried === null ? 'Pending' : String(carried),
@@ -826,6 +835,9 @@ function stockFields(data) {
           ...stockCountInput, readOnly: Object.keys(closingBreakdown).length > 0, detail: 'Leave blank if still pending.',
         })}
         ${field('Waste (doses)', key + 'Waste', waste || '', { ...stockCountInput, placeholder: '0', detail: 'Spilled or discarded doses.' })}
+        ${field('Extra doses used (unsold)', key + 'ExtraWash', extraWashDoses || '', {
+          ...stockCountInput, placeholder: '0', detail: 'Extra doses given during a wash that are not on a sale.',
+        })}
       </div>
       ${stockProductFields(key, 'Starting', 'start', key + 'Starting', startingBreakdown, carriedBreakdown)}
       ${stockProductFields(key, 'Closing', 'close', key + 'Closing', closingBreakdown)}
@@ -845,6 +857,7 @@ function readSaleLine(card) {
     unitPrice: cents(value('itemPrice')),
     wash: Number(value('itemWash')),
     dry: Number(value('itemDry')),
+    ...(saleItems[value('itemType')]?.supply ? { supplyUse: value('supplyUse') || null } : {}),
     ...(card.dataset.machine ? { machine: card.dataset.machine } : {}),
   };
 }
@@ -863,6 +876,9 @@ function renderSalePreview(form) {
     card.querySelector('[data-quantity-label]').textContent = quantityLabel;
     card.querySelector('[name="itemQuantity"]').setAttribute('aria-label', quantityLabel);
     const cycleFields = card.querySelector('.item-cycles');
+    const supplyUse = card.querySelector('[data-supply-use]');
+    supplyUse.hidden = !item?.supply;
+    supplyUse.querySelector('select').disabled = !item?.supply;
     const customCycles = item && item.wash === undefined;
     cycleFields.hidden = !customCycles;
     for (const input of cycleFields.querySelectorAll('input')) input.disabled = !customCycles;
@@ -920,6 +936,8 @@ function renderCheckoutOrder(form) {
         <small data-checkout-unit>${line.unitPrice === null ? 'Price needed' : `${peso(line.unitPrice)} each`}</small></span>
       ${quickQuantityControls(line, index)}
       <strong class="checkout-line-end" data-checkout-price>${line.unitPrice === null ? '—' : peso(lineTotals(line).revenue)}</strong>
+      ${item.supply ? `<div class="checkout-supply-use">${supplyUseField(line.supplyUse, true)}
+        ${line.quantity > 1 ? `<button type="button" class="text-button" data-action="split-supply" data-line="${index}">Split doses</button>` : ''}</div>` : ''}
       ${customPrice || cycles ? `<div class="checkout-line-fields">
         ${customPrice ? field('Unit price (₱)', 'unitPrice', line.unitPrice === null ? '' : line.unitPrice / 100, priceInput) : ''}
         ${cycles ? `${field('Wash cycles', 'wash', line.wash)}${field('Dry cycles', 'dry', line.dry)}` : ''}
@@ -1025,6 +1043,18 @@ document.addEventListener('click', (event) => {
     addQuickItem(type);
     return;
   }
+  if (command === 'split-supply') {
+    const form = button.closest('form[data-checkout]');
+    const index = Number(button.dataset.line);
+    const line = quickSale.lines[index];
+    if (!form || form.hasAttribute('aria-busy') || line.quantity < 2 || quickSale.lines.length >= 100) return;
+    line.quantity -= 1;
+    quickSale.lines.splice(index + 1, 0, { ...line, quantity: 1, supplyUse: null });
+    updateQuickReceipt();
+    renderCheckoutOrder(form);
+    form.querySelector(`[data-checkout-line="${index + 1}"] [name="supplyUse"]`).focus();
+    return;
+  }
   if (command === 'quick-step') {
     if (button.closest('form[aria-busy="true"]')) return;
     const index = Number(button.dataset.line);
@@ -1114,6 +1144,7 @@ document.addEventListener('change', (event) => {
     changedItem.querySelector('.machine-label').hidden = true;
     changedItem.querySelector('[name="itemWash"]').value = 0;
     changedItem.querySelector('[name="itemDry"]').value = 0;
+    changedItem.querySelector('[name="supplyUse"]').value = '';
   }
   for (const card of changedItem ? [changedItem] : form.querySelectorAll('[data-sale-line]')) {
     if (card.dataset.customPrice === 'true') continue;
@@ -1187,6 +1218,8 @@ dialog.addEventListener('input', (event) => {
       line.unitPrice = input.validity.valid ? cents(input.value) : null;
       orderRow.querySelector('[data-checkout-unit]').textContent = line.unitPrice === null ? 'Price needed' : `${peso(line.unitPrice)} each`;
       orderRow.querySelector('[data-checkout-price]').textContent = line.unitPrice === null ? '—' : peso(lineTotals(line).revenue);
+    } else if (input.name === 'supplyUse') {
+      line.supplyUse = input.value || null;
     } else {
       line[input.name] = input.validity.valid ? Number(input.value) : 0;
     }
@@ -1215,7 +1248,7 @@ dialog.addEventListener('submit', async (event) => {
     const confirmation = raw.confirmPayment
       ? { amount: cents(raw.receivedAmount), reference: raw.paymentReference, receivedDay: raw.receivedDay } : null;
     const lines = form.hasAttribute('data-checkout') ? quickSale.lines : Array.from(form.querySelectorAll('[data-sale-line]'), readSaleLine);
-    data = { day: raw.day, note: raw.note, payment: raw.payment, confirmation, discount: cents(raw.discount), lines };
+    data = { day: raw.day, note: raw.note, payment: raw.payment, confirmation, discount: cents(raw.discount), lines, doseUsageVersion: 1 };
   }
   if (type === 'expense') {
     endpoint = '/api/expenses/' + id;
@@ -1228,6 +1261,7 @@ dialog.addEventListener('submit', async (event) => {
       .map((code) => [code, count(`${key}-${kind}-${code}`)]).filter(([, value]) => value !== null));
     data = Object.fromEntries(Object.keys(supplies).map((key) => [key, {
       starting: count(key + 'Starting'), closing: count(key + 'Closing'), waste: count(key + 'Waste') ?? 0,
+      extraWashDoses: count(key + 'ExtraWash') ?? 0,
       startingBreakdown: breakdown(key, 'start'), closingBreakdown: breakdown(key, 'close'),
     }]));
   }

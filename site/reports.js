@@ -91,18 +91,33 @@ export function buildReport(day, period, data) {
   const { start, end } = dateRange(day, period);
   const orders = sortedRange(sales, start, end);
   const spending = sortedRange(expenses, start, end);
-  const dailyTotals = cycleTotals(sales.filter((entry) => entry.day === day));
+  const dailySales = sales.filter((entry) => entry.day === day);
+  const dailyTotals = cycleTotals(dailySales);
   const dayStock = stock.get(day);
   const previousStock = stock.get(shiftDay(day, -1));
-  const inventory = Object.fromEntries(Object.keys(supplies).map((key) => [
-    key, {
+  const usage = Object.fromEntries(Object.keys(supplies).map((key) => [
+    key, { replacement: 0, extra: 0, 'take-home': 0, unclassified: 0 },
+  ]));
+  for (const { lines } of dailySales) {
+    for (const { type, supplyUse, quantity } of lines) {
+      const supply = saleItems[type].supply;
+      if (supply) usage[supply][supplyUse ?? 'unclassified'] += quantity;
+    }
+  }
+  const inventory = Object.fromEntries(Object.keys(supplies).map((key) => {
+    const classified = usage[key];
+    const extraWashDoses = dayStock?.[key].extraWashDoses ?? 0;
+    const extraDoses = classified.extra + extraWashDoses;
+    const otherStockOut = classified['take-home'] + classified.unclassified;
+    return [key, {
       ...reconcile(previousStock?.[key].closing ?? null, dayStock?.[key].starting ?? null,
-        dayStock?.[key].closing ?? null, dailyTotals[key], dailyTotals.wash, dayStock?.[key].waste ?? 0),
+        dayStock?.[key].closing ?? null, dailyTotals[key], dailyTotals.wash + extraDoses, dayStock?.[key].waste ?? 0, otherStockOut),
+      usage: classified, extraDoses, extraWashDoses,
       startingBreakdown: dayStock?.[key].startingBreakdown ?? {},
       carriedBreakdown: dayStock?.[key].starting == null ? previousStock?.[key].closingBreakdown ?? {} : {},
       closingBreakdown: dayStock?.[key].closingBreakdown ?? {},
-    },
-  ]));
+    }];
+  }));
   return {
     day, period, start, end, dailyWash: dailyTotals.wash, openingDate, owner, inventory, sales: orders, expenses: spending,
     wasteTotals: data.wasteTotals ?? { detergent: 0, fabcon: 0 },

@@ -264,6 +264,39 @@ test('Register access, atomic receipt edits, and daily reports', async (t) => {
   await write('inventory', recordedCloseDay, {detergent: {starting: 229, closing: 210}, fabcon: {starting: 128, closing: 115}});
   assert.deepEqual((await overview(recordedCloseDay)).stock[recordedCloseDay].detergent.closingBreakdown, {});
 
+  const usageDay = '2004-03-23';
+  const usageSaleId = '01a00000-0000-4000-a000-000000000023';
+  const supplySale = {
+    day: usageDay, payment: 'cash', note: '', doseUsageVersion: 1,
+    lines: [
+      {type: 'full', quantity: 18, unitPrice: 18800},
+      {type: 'detergent-ariel', quantity: 1, unitPrice: 2000, supplyUse: 'replacement'},
+      {type: 'fabcon-downy-antibac', quantity: 8, unitPrice: 1500, supplyUse: 'replacement'},
+      {type: 'fabcon-downy-passion', quantity: 1, unitPrice: 1800, supplyUse: 'take-home'},
+    ],
+  };
+  await write('sales', usageSaleId, supplySale);
+  await assert.rejects(() => write('sales', usageSaleId, {...supplySale, doseUsageVersion: undefined}), /Refresh the register/);
+  apiVersion = '';
+  await assert.rejects(() => write('sales', usageSaleId, supplySale), /Refresh the register/);
+  apiVersion = '_v2';
+  await writeInventory(usageDay, {
+    detergent: {starting: 229, closing: 211}, fabcon: {starting: 128, closing: 114, extraWashDoses: 1},
+  });
+  await writeInventory(usageDay, {detergent: {starting: 229, closing: 211}, fabcon: {starting: 128, closing: 114}});
+  const usageReport = buildReport(usageDay, 'day', await overview(usageDay));
+  assert.equal(usageReport.dailyWash, 18);
+  assert.equal(usageReport.inventory.detergent.washDoses, 18);
+  assert.equal(usageReport.inventory.detergent.difference, 0);
+  assert.equal(usageReport.inventory.fabcon.washDoses, 13);
+  assert.equal(usageReport.inventory.fabcon.expectedWashDoses, 19);
+  assert.equal(usageReport.inventory.fabcon.estimatedClosing, 108);
+  assert.equal(usageReport.inventory.fabcon.difference, -6);
+  assert.equal(usageReport.inventory.fabcon.usage['take-home'], 1);
+  await write('sales', usageSaleId, {...supplySale, lines: supplySale.lines.map(line =>
+    line.supplyUse === 'take-home' ? {...line, supplyUse: 'extra'} : line)});
+  assert.equal(buildReport(usageDay, 'day', await overview(usageDay)).inventory.fabcon.expectedWashDoses, 20);
+
   const saveCashCount = async (day, count) =>
     (await db.query('select public.luckyme_write_cash_count($1,$2) as result', [day, JSON.stringify(count)])).rows[0].result;
   const depositDay = '2004-01-08';

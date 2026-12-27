@@ -48,6 +48,7 @@ const validationErrors = new Map([
   ['Enter the detergent and fabcon counts.', 'Enter the detergent and fabcon counts.'],
   ['Enter a whole number within the allowed range.', 'Check the quantities and amounts, then try again.'],
   ['Refresh the register before editing this discounted sale.', 'Refresh the register, then reopen the sale to edit it.'],
+  ['Refresh the register before editing a sale with classified supply usage.', 'Refresh the register, then reopen the sale to edit it.'],
 ]);
 
 export function registerError(error, action) {

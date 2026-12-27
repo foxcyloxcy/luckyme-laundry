@@ -13,6 +13,7 @@ export const services = {
 };
 
 export const supplies = { detergent: 'Detergent', fabcon: 'Fabcon' };
+export const supplyUses = { replacement: 'Replaces regular dose', extra: 'Extra dose in wash', 'take-home': 'Taken home' };
 export const inventoryProducts = {
   detergent: { ariel: 'Ariel', breeze: 'Breeze', wings: 'Wings', surf: 'Surf detergent', tide: 'Tide' },
   fabcon: {
@@ -121,8 +122,10 @@ export function saleTotals(lines, discount = 0) {
   return totals;
 }
 
-export function reconcile(carried, starting, closing, addOns, loggedWash, waste = 0) {
+export function reconcile(carried, starting, closing, addOns, expectedWashDoses, waste = 0, otherStockOut = addOns) {
   const opening = starting ?? carried;
-  const washDoses = opening === null || closing === null ? null : opening - closing - addOns - waste;
-  return { carried, starting, opening, closing, addOns, waste, washDoses, difference: washDoses === null ? null : washDoses - loggedWash };
+  const estimatedClosing = opening === null ? null : opening - expectedWashDoses - otherStockOut - waste;
+  const washDoses = opening === null || closing === null ? null : opening - closing - otherStockOut - waste;
+  return { carried, starting, opening, closing, addOns, waste, expectedWashDoses, estimatedClosing, washDoses,
+    difference: washDoses === null ? null : washDoses - expectedWashDoses };
 }

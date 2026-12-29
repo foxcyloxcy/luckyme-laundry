@@ -4,11 +4,11 @@ The [live staff register](https://luckyme-laundry-register.luckyllemos0909.worke
 
 ## Register workflows
 
-- **Sales** supports multiple service and add-on lines, manual peso discounts, Cash and GCash payment tracking, and manual confirmation of cashless payments.
+- **Sales** supports multiple service and add-on lines, manual peso discounts, and paid or unpaid invoices. Enter a customer name when saving an unpaid invoice. In **Sales records**, **Unpaid** shows open invoices across dates and **Paid** shows collections in the selected period. Open an unpaid invoice to mark it paid, choose a payment method, and enter the received date. Cashless payments also require confirmation.
 - **Pricing** uses the owner's opening date to apply the ₱188 full-service price for 60 days. The regular price is ₱198.
 - **Inventory** tracks opening, closing, waste, and unsold extra wash doses for detergent and fabcon. Tap a count to view its breakdown. Closing counts and breakdowns carry forward when the next starting count is blank. Each logged wash expects one dose of each supply. At checkout, classify supply add-ons as replacements, extra doses used in a wash, or take-home. Paid and unsold extra doses increase expected wash usage. Take-home doses, waste, and legacy add-ons with no use recorded are accounted for separately. Inventory compares expected closing stock with the physical closing count.
-- **Cash** records opening cash, the day's total cash bank deposits, and counted closing cash. Expected closing cash equals opening cash plus cash sales minus cash expenses and cash bank deposits. Deposits are shown separately in day, week, and month totals.
-- **Overview** shows loads, the 7-day machine-cycle chart, expense and payment totals, and average loads per week, month, and year from the first logged load. The averages include partial periods.
+- **Cash** records opening cash, the day's total cash bank deposits, and counted closing cash. Expected closing cash equals opening cash plus cash received minus cash expenses and cash bank deposits. Payments on new invoices count on the date received. Services count on the original sale date, whether paid or unpaid. Legacy receipts retain their reported payment dates.
+- **Overview** shows loads, the 7-day machine-cycle chart, expense and payment totals, and average loads per week, month, and year from the first logged load. The paid and unpaid counts open their respective Sales views. The averages include partial periods.
 
 ## Backend
 

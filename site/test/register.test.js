@@ -334,6 +334,45 @@ test('Register access, atomic receipt edits, and daily reports', async (t) => {
   await saveCashCount(depositDay, {...openingAndCount, bankDeposit: 0});
   assert.equal((await overview(depositDay)).cashCounts[depositDay].bankDeposit, 0);
 
+  const invoiceId = '01a00000-0000-4000-a000-000000000041';
+  const issuedDay = '2004-04-27';
+  const paidDay = '2004-05-08';
+  const invoice = {
+    ...cashSale, day: issuedDay, customerName: '  Maria Santos  ', invoiceStatus: 'unpaid',
+    discount: 600, doseUsageVersion: 1, expectedUpdatedAt: null,
+  };
+  await assert.rejects(() => write('sales', invoiceId, {...invoice, customerName: ' \t '}), /valid customer name/);
+  await write('sales', invoiceId, invoice);
+  const issuedReport = buildReport(issuedDay, 'day', await overview(issuedDay));
+  assert.equal(issuedReport.totals.wash, 2);
+  assert.equal(issuedReport.cash.cashIn, 0);
+  assert.equal(issuedReport.payments.pending, 37000);
+  assert.equal(issuedReport.payments.received, 0);
+  const laterSnapshot = await overview(paidDay);
+  const outstanding = laterSnapshot.openInvoices.find(({id}) => id === invoiceId);
+  assert.equal(outstanding.customerName, 'Maria Santos');
+  assert.equal(laterSnapshot.sales.some(({id}) => id === invoiceId), false);
+  await assert.rejects(() => write('sales', invoiceId, cashSale), /sale has changed/);
+  const settle = {...invoice, invoiceStatus: 'paid', paidDay, expectedUpdatedAt: outstanding.updatedAt};
+  await assert.rejects(() => write('sales', invoiceId, {...settle, payment: 'gcash'}), /Confirm the funds/);
+  await assert.rejects(() => write('sales', invoiceId, {...settle, paidDay: '2004-04-26'}), /Payment date cannot be before/);
+  await write('sales', invoiceId, settle);
+  await assert.rejects(() => write('sales', invoiceId, settle), /sale has changed/);
+  const collectedReport = buildReport(paidDay, 'day', await overview(paidDay));
+  assert.equal(collectedReport.collections.find(({id}) => id === invoiceId).paidDay, paidDay);
+  assert.equal(collectedReport.openInvoices.some(({id}) => id === invoiceId), false);
+  assert.equal(collectedReport.cash.cashIn, 37000);
+  assert.equal(collectedReport.payments.received, 37000);
+  assert.equal(collectedReport.totals.wash, 0);
+  assert.equal(buildReport(issuedDay, 'month', await overview(issuedDay, 'month')).cash.cashIn, 0);
+
+  const gcashId = '01a00000-0000-4000-a000-000000000042';
+  await write('sales', gcashId, {...settle, payment: 'gcash', expectedUpdatedAt: null,
+    confirmation: {amount: 37000, reference: 'invoice-42', receivedDay: paidDay}});
+  const mixedPayments = buildReport(paidDay, 'day', await overview(paidDay));
+  assert.equal(mixedPayments.cash.cashIn, 37000);
+  assert.equal(mixedPayments.payments.received, 74000);
+
   await login('stranger');
   await assert.rejects(() => overview(day), {code: '42501'});
   await assert.rejects(() => writeInventory(day, counts), {code: '42501'});

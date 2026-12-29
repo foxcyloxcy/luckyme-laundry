@@ -57,7 +57,12 @@ export const machineShortcuts = Object.fromEntries(['wash', 'dry'].flatMap((type
   })));
 
 export function salePaid(sale) {
+  if (sale.invoiceStatus != null) return sale.invoiceStatus === 'paid';
   return (sale.payment ?? 'cash') === 'cash' || sale.confirmation != null;
+}
+
+export function salePaymentDay(sale) {
+  return salePaid(sale) ? sale.paidDay ?? sale.day : null;
 }
 
 const shopCalendar = new Intl.DateTimeFormat('en-CA', {

@@ -131,8 +131,12 @@ main { max-width: 1400px; margin: 0 auto; padding: 22px 16px calc(88px + env(saf
 .hero-content { position: relative; z-index: 1; width: 65%; }
 .hero-content > span { color: #104b79; font-size: 14px; font-weight: 610; }
 .hero-content strong { display: block; font-size: clamp(35px, 7vw, 58px); line-height: 1.11; letter-spacing: -.053em; margin: 5px 0; overflow-wrap: anywhere; }
-.hero-content p { color: #315b7a; font-size: 13px; }
-.hero-content p span { margin: 0 3px; }
+.invoice-shortcuts { display: flex; flex-wrap: wrap; gap: 4px; }
+.invoice-shortcuts button {
+  min-height: 44px; padding: 0 8px; border: 0; border-radius: 8px;
+  color: var(--navy); background: #ffffffb3; font-size: 12px; font-weight: 700;
+}
+.invoice-shortcuts button[data-invoice-view="unpaid"] { background: #fff0b0; }
 .hero-art {
   position: absolute; right: 0; top: 0; bottom: 0; width: 40%;
   display: grid; place-items: center; pointer-events: none;
@@ -298,6 +302,7 @@ main { max-width: 1400px; margin: 0 auto; padding: 22px 16px calc(88px + env(saf
   background: transparent; color: var(--muted); font-size: 14px; font-weight: 700;
 }
 .sales-tabs button[aria-pressed="true"] { background: var(--paper); color: var(--navy); }
+.invoice-filter { margin: 0 0 6px; }
 .register-layout, .register-catalog { display: grid; gap: 12px; align-items: start; }
 .register-catalog, .quick-receipt { padding: 14px; }
 .register-catalog h2, .quick-receipt h2 { font-size: 17px; font-weight: 750; }
@@ -490,6 +495,16 @@ legend { padding: 0 5px; }
   background: var(--sky); border-color: var(--blue); box-shadow: inset 0 0 0 1px var(--blue);
 }
 .checkout-payment-options input:focus-visible + span { outline: 2px solid var(--blue); outline-offset: 2px; }
+.invoice-fields {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(126px, .8fr);
+  gap: 8px; align-items: start; margin-bottom: 10px;
+}
+.invoice-fields .field, .invoice-status { margin: 0; }
+.invoice-status { min-width: 0; }
+.invoice-status .checkout-payment-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.invoice-status input[value="unpaid"]:checked + span {
+  background: #fff0b0; border-color: #916e06; box-shadow: inset 0 0 0 1px #916e06;
+}
 .checkout-sale-details { margin-top: 4px; border-top: 1px solid var(--line); }
 .checkout-sale-details summary {
   min-height: 44px; padding: 11px 0; cursor: pointer; font-size: 13px; font-weight: 700;
@@ -652,7 +667,6 @@ main.sign-in { margin: 0 auto; padding: 24px 14px; min-height: 100dvh; display: 
   .overview-page .sales-hero { min-height: 84px; padding: 7px 12px; }
   .overview-page .hero-content strong { font-size: clamp(27px, 8vw, 35px); margin: 0; }
   .overview-page .hero-logo { width: min(84%, 73px); }
-  .overview-page .hero-content p { font-size: 12px; }
   .overview-page .metrics { gap: 5px; }
   .overview-page .metric { min-height: 55px; padding: 6px; justify-content: center; }
   .overview-page .metric .tile-icon { display: none; }

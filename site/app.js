@@ -1,6 +1,6 @@
 import { api, auth } from './live-api.js';
 import { registerError } from './errors.js';
-import { addOns, expenseCategories, inventoryProducts, lineTotals, machineShortcuts, paymentMethods, peso, saleItems, salePaid, saleTotals, servicePrice, services, shiftDay, shopDate, supplies, supplyOptions, supplyUses } from './model.js';
+import { addOns, expenseCategories, inventoryProducts, lineTotals, machineShortcuts, paymentMethods, peso, saleItems, salePaid, salePaymentDay, saleTotals, servicePrice, services, shiftDay, shopDate, supplies, supplyOptions, supplyUses } from './model.js';
 
 const paths = {
   washer: '<rect x="3" y="2.5" width="18" height="19" rx="3"/><path d="M3 7.5h18M6.5 5h.2m3 0h.2"/><circle cx="12" cy="14" r="4"/><path d="M8.2 14q1.8-1.8 3.8 0t3.8 0"/>',
@@ -33,7 +33,7 @@ const main = document.querySelector('#main');
 const shell = document.querySelector('#shell');
 const dialog = document.querySelector('#entry');
 const notice = document.querySelector('#notice');
-const state = { view: 'overview', day: shopDate(), period: 'day', data: null, paymentBreakdownOpen: false, salesView: 'register' };
+const state = { view: 'overview', day: shopDate(), period: 'day', data: null, paymentBreakdownOpen: false, salesView: 'register', invoiceFilter: 'all' };
 let quickSale = { id: newId(), day: shopDate(), lines: [] };
 let requestNumber = 0;
 let noticeTimeout;
@@ -225,25 +225,29 @@ function rowMarkup(item, isSale, withDate = true) {
   const discount = isSale ? item.discount ?? 0 : 0;
   const totals = isSale ? saleTotals(item.lines, discount) : null;
   const singleLine = item.lines?.length === 1;
-  const title = isSale ? (singleLine ? saleItems[item.lines[0].type].label : `Sale · ${item.lines.length} items`) : escapeHtml(item.note);
+  const service = isSale ? (singleLine ? saleItems[item.lines[0].type].label : `Sale · ${item.lines.length} items`) : '';
+  const title = isSale ? item.customerName || service : item.note;
   const date = withDate ? shortDate(item.day) + ' · ' : '';
-  const payment = paymentMethods[item.payment ?? 'cash'];
-  const paymentStatus = isSale ? (salePaid(item) ? 'Paid' : 'Pending') : '';
+  const payment = item.invoiceStatus === 'unpaid' ? '' : paymentMethods[item.payment ?? 'cash'];
+  const paymentStatus = isSale ? (salePaid(item) ? 'Paid' : 'Unpaid') : '';
+  const paidDay = isSale ? salePaymentDay(item) : null;
   const description = isSale
     ? item.lines.map((line) => {
       const machine = machineShortcuts[line.machine]?.label;
-      return `${line.quantity} × ${singleLine ? peso(line.unitPrice) : saleItems[line.type].label}${machine ? ` (${machine})` : ''}`;
+      return `${line.quantity} × ${singleLine && !item.customerName ? peso(line.unitPrice) : saleItems[line.type].label}${machine ? ` (${machine})` : ''}`;
     }).join(' · ')
     : item.category;
   const cycles = isSale && totals.loads ? `${totals.wash} wash · ${totals.dry} dry` : '';
   const amount = isSale ? totals.revenue : item.amount;
-  const editLabel = [`Edit ${isSale ? 'sale' : 'expense'}`, isSale ? title : item.note,
-    `${date}${payment} · ${description}`, paymentStatus, cycles, discount ? `Discount ${peso(discount)}` : '', peso(amount)].filter(Boolean).join(', ');
+  const paymentDetails = [payment, paymentStatus].filter(Boolean).join(' · ');
+  const details = [cycles, discount ? `Discount −${peso(discount)}` : '',
+    paidDay && paidDay !== item.day ? `Paid ${shortDate(paidDay)}` : ''].filter(Boolean);
+  const editLabel = [`Edit ${isSale ? 'sale' : 'expense'}`, title, `${date}${paymentDetails} · ${description}`, ...details, peso(amount)].filter(Boolean).join(', ');
   return `<button class="entry-row" data-action="${isSale ? 'sale' : 'expense'}" data-id="${item.id}" aria-label="${escapeHtml(editLabel)}">
     <span class="tile-icon ${isSale ? 'sky' : 'coral'}">${icon(isSale ? 'sales' : 'expenses')}</span>
-    <span class="entry-description"><strong>${title}</strong>
-      <span>${date}${payment}${paymentStatus ? ` · <b class="payment-status ${paymentStatus === 'Pending' ? 'payment-pending' : ''}">${paymentStatus}</b>` : ''} · ${description}</span>
-      ${cycles || discount ? `<span>${[cycles, discount ? `Discount −${peso(discount)}` : ''].filter(Boolean).join(' · ')}</span>` : ''}
+    <span class="entry-description"><strong>${escapeHtml(title)}</strong>
+      <span>${date}${payment}${paymentStatus ? `${payment ? ' · ' : ''}<b class="payment-status ${paymentStatus === 'Unpaid' ? 'payment-pending' : ''}">${paymentStatus}</b>` : ''} · ${description}</span>
+      ${details.length ? `<span>${details.join(' · ')}</span>` : ''}
     </span>
     <b class="entry-amount">${isSale ? '' : '−'}${peso(amount)}</b>
     ${icon('right', 'entry-chevron')}
@@ -287,7 +291,10 @@ function overview(data) {
     <div class="overview-summary">
       <section class="sales-hero">
         <div class="hero-content"><span>${label} received</span><strong>${peso(data.payments.received)}</strong>
-          <p>${data.payments.receivedCount} paid <span>·</span> ${data.payments.pendingCount} pending</p>
+          <div class="invoice-shortcuts" aria-label="Invoice records">
+            <button type="button" data-invoice-view="paid">${data.payments.receivedCount} paid</button>
+            <button type="button" data-invoice-view="unpaid">${data.openInvoices.length} unpaid</button>
+          </div>
         </div>
         <div class="hero-art" aria-hidden="true"><i></i><i></i><i></i><img class="hero-logo" src="./luckyme-washer.webp" alt="" width="164" height="164"></div>
       </section>
@@ -308,10 +315,10 @@ function paymentBreakdown(data) {
   const { methods, received, receivedCount, pending, pendingCount } = data.payments;
   const value = (amount, count) => `${peso(amount)}<small>${count} ${count === 1 ? 'sale' : 'sales'}</small>`;
   return `<details class="panel payment-panel" ${state.paymentBreakdownOpen ? 'open' : ''}>
-    <summary><strong>Payment breakdown</strong><span>${pendingCount} pending · ${peso(pending)}</span></summary>
-    <p class="form-context">${rangeLabel(data)} · by sale date</p>
+    <summary><strong>Payment breakdown</strong><span>${pendingCount} unpaid · ${peso(pending)}</span></summary>
+    <p class="form-context">${rangeLabel(data)} · by payment date for received and sale date for unpaid</p>
     <table class="cash-table payment-table">
-      <thead><tr><th scope="col">Method</th><th scope="col">Received</th><th scope="col">Pending</th></tr></thead>
+      <thead><tr><th scope="col">Method</th><th scope="col">Received</th><th scope="col">Unpaid</th></tr></thead>
       <tbody>${methods.map((method) => `<tr><th scope="row">${method.label}</th>
         <td>${value(method.received, method.receivedCount)}</td><td>${value(method.pending, method.pendingCount)}</td></tr>`).join('')}</tbody>
       <tfoot><tr><th scope="row">Total</th><td>${value(received, receivedCount)}</td><td>${value(pending, pendingCount)}</td></tr></tfoot>
@@ -380,7 +387,7 @@ function quickReceiptTotals() {
 }
 
 function quickPay() {
-  return `<button class="button primary" data-action="quick-review" ${quickSale.lines.length ? '' : 'disabled'}>Review &amp; pay ${icon('arrow')}</button>`;
+  return `<button class="button primary" data-action="quick-review" ${quickSale.lines.length ? '' : 'disabled'}>Review sale ${icon('arrow')}</button>`;
 }
 
 function quickReceipt() {
@@ -492,7 +499,10 @@ function openQuickReceipt() {
 
 function ledger(data, isSale) {
   const title = isSale ? 'Sales' : 'Expenses';
-  const records = isSale ? data.sales : data.expenses;
+  const filter = isSale ? state.invoiceFilter : 'all';
+  const records = isSale ? { all: data.sales, paid: data.collections, unpaid: data.openInvoices }[filter] : data.expenses;
+  const recordScope = { all: rangeLabel(data), paid: `${rangeLabel(data)} · by payment date`, unpaid: `All dates · ${peso(data.outstanding)} outstanding` }[filter];
+  const empty = { all: `No ${title.toLowerCase()} in this period`, paid: 'No payments received in this period', unpaid: 'No unpaid invoices' }[filter];
   const description = isSale ? 'Log laundry services and supply add-ons.' : 'Track day-to-day shop spending.';
   return `${pageHeader(title, description, action(isSale ? 'New sale' : 'New expense', isSale ? 'register' : 'expense'))}
     ${isSale ? salesTabs() : ''}
@@ -501,13 +511,15 @@ function ledger(data, isSale) {
       ${metric(isSale ? 'sales' : 'expenses', isSale ? 'sky' : 'coral', peso(isSale ? data.payments.received : data.totals.expenses), isSale ? 'Payments received' : 'Total expenses')}
       ${isSale ? metric('washer', 'sky', data.totals.wash, 'Wash cycles') + metric('dry', 'gold', data.totals.dry, 'Dry cycles') : ''}
     </div>
-    ${isSale ? paymentBreakdown(data) : ''}
     <section class="panel activity-panel">
-      <div class="panel-heading"><div><h2>${isSale ? 'Sale records' : 'Expense records'}</h2><p>${rangeLabel(data)}</p></div></div>
-      ${records.length ? records.map((item) => rowMarkup(item, isSale, data.period !== 'day')).join('') : `
+      <div class="panel-heading"><div><h2>${isSale ? 'Sale records' : 'Expense records'}</h2><p>${recordScope}</p></div></div>
+      ${isSale ? `<div class="sales-tabs invoice-filter" aria-label="Filter invoices">${Object.entries({ all: 'All', paid: 'Paid', unpaid: 'Unpaid' }).map(([value, label]) =>
+        `<button type="button" data-invoice-filter="${value}" aria-pressed="${filter === value}">${label}</button>`).join('')}</div>` : ''}
+      ${records.length ? records.map((item) => rowMarkup(item, isSale, filter !== 'all' || data.period !== 'day')).join('') : `
         <div class="empty"><span class="tile-icon ${isSale ? 'sky' : 'coral'}">${icon(isSale ? 'sales' : 'expenses')}</span>
-        <div><strong>No ${title.toLowerCase()} in this period</strong><p>Use the button above to add your first entry.</p></div></div>`}
-    </section>`;
+        <div><strong>${empty}</strong></div></div>`}
+    </section>
+    ${isSale ? paymentBreakdown(data) : ''}`;
 }
 
 function cashDifference(difference) {
@@ -546,8 +558,8 @@ function cashItemsPanel(data) {
       </tfoot>
     </table>` : '<p class="cash-empty">No sales in this period.</p>'}
     <dl class="drawer-count cashless-totals">
-      <div><dt>Cashless received for these sales</dt><dd>${peso(data.payments.received - cashIn)}</dd></div>
-      <div><dt>Pending payments</dt><dd>${peso(data.payments.pending)}</dd></div>
+      <div><dt>Cashless received</dt><dd>${peso(data.payments.received - cashIn)}</dd></div>
+      <div><dt><button type="button" class="cash-day-link" data-invoice-view="unpaid">Unpaid invoices (all dates)</button></dt><dd>${peso(data.outstanding)}</dd></div>
       <div><dt>Cashless expenses</dt><dd>${peso(totals.expenses - cashOut)}</dd></div>
     </dl>
   </section>`;
@@ -577,7 +589,7 @@ function cashView(data) {
   return `${pageHeader('Cash', 'Track cash in and out, and compare it with the closing count.', countAction)}
     ${dateControls(data)}
     <div class="ledger-metrics cash-metrics">
-      ${metric('cash', 'sky', peso(cashIn), 'Cash sales')}
+      ${metric('cash', 'sky', peso(cashIn), 'Cash received')}
       ${metric('expenses', 'coral', peso(cashOut), 'Cash expenses')}
       ${metric('cash', 'sky', peso(bankDeposit), 'Bank deposits')}
       ${metric('sales', 'gold', peso(movement), 'Net cash movement')}
@@ -727,38 +739,59 @@ function supplyUseField(value, required = false) {
 function saleFields(record) {
   const day = record?.day ?? state.day;
   const lines = record ? record.lines.map((line) => saleLineFields(day, line.type, line)).join('') : saleLineFields(day, 'full');
-  const payment = record?.payment ?? 'cash';
-  return `<div class="form-grid">
-      ${field('Sale date', 'day', day, { type: 'date' })}
-      ${selectField('Payment method', 'payment', paymentMethods, payment)}
-    </div>
+  return `${invoiceFields(record)}
+    ${field('Sale date', 'day', day, { type: 'date' })}
     <div id="sale-items">${lines}</div>
     <div class="sale-item-actions">
       <button type="button" class="button secondary" data-action="add-sale-item">${icon('plus')}Add item</button>
     </div>
     ${discountField(record?.discount)}
-    ${paymentConfirmationFields(record?.confirmation)}
+    ${invoicePaymentFields(record, false)}
     ${notesField('Notes (optional)', record?.note ?? '')}`;
 }
 
 function checkoutFields(record) {
-  const payment = record?.payment ?? 'cash';
   return `<section class="checkout-order" aria-labelledby="checkout-order-title">
       <div class="checkout-order-heading"><h3 id="checkout-order-title">Order</h3><span data-checkout-count></span></div>
       <ul data-checkout-lines class="checkout-lines"></ul>
       <p class="cash-empty" data-checkout-empty hidden>No items in this sale.</p>
     </section>
     ${discountField(record.discount)}
-    <fieldset class="checkout-payment">
-      <legend>Payment method</legend>
-      <div class="checkout-payment-options">${Object.entries(paymentMethods).map(([key, label]) =>
-        `<label><input type="radio" name="payment" value="${key}" ${payment === key ? 'checked' : ''}><span>${label}</span></label>`).join('')}</div>
-    </fieldset>
-    ${paymentConfirmationFields(record?.confirmation)}
+    ${invoiceFields(record)}
+    ${invoicePaymentFields(record, true)}
     <details class="checkout-sale-details"><summary>Sale date and notes</summary><div class="checkout-details-fields">
       ${field('Sale date', 'day', record.day, { type: 'date' })}
       ${notesField('Notes (optional)', record?.note ?? '')}
     </div></details>`;
+}
+
+function choiceField(label, name, options, selected, className = '') {
+  return `<fieldset class="checkout-payment ${className}">
+    <legend>${label}</legend>
+    <div class="checkout-payment-options">${Object.entries(options).map(([key, option]) =>
+      `<label><input type="radio" name="${name}" value="${key}" ${key === selected ? 'checked' : ''}><span>${option}</span></label>`).join('')}</div>
+  </fieldset>`;
+}
+
+function invoiceFields(record) {
+  const status = record?.updatedAt && !salePaid(record) ? 'unpaid' : 'paid';
+  return `<div class="invoice-fields">
+    <label class="field"><span>Customer name</span>
+      <input type="text" name="customerName" maxlength="120" value="${escapeHtml(record?.customerName ?? '')}">
+    </label>
+    ${choiceField('Invoice status', 'invoiceStatus', { paid: 'Paid', unpaid: 'Unpaid' }, status, 'invoice-status')}
+  </div>`;
+}
+
+function invoicePaymentFields(record, checkout) {
+  const payment = record?.invoiceStatus === 'unpaid' ? 'cash' : record?.payment ?? 'cash';
+  return `<div data-invoice-payment>
+    ${checkout ? choiceField('Payment method', 'payment', paymentMethods, payment)
+      : selectField('Payment method', 'payment', paymentMethods, payment)}
+    ${!checkout ? `<div data-cash-payment-day>${field('Payment date', 'cashPaidDay',
+      record && salePaid(record) ? salePaymentDay(record) : shopDate(), { type: 'date' })}</div>` : ''}
+    ${paymentConfirmationFields(record?.confirmation)}
+  </div>`;
 }
 
 function paymentConfirmationFields(confirmation) {
@@ -775,15 +808,29 @@ function paymentConfirmationFields(confirmation) {
   </fieldset>`;
 }
 
-function renderPaymentConfirmation(form) {
-  const cashless = form.elements.payment.value !== 'cash';
+function renderInvoicePayment(form) {
+  const paid = form.elements.invoiceStatus.value === 'paid';
+  const payment = form.elements.payment.value;
+  const cashless = paid && payment !== 'cash';
+  form.elements.customerName.required = !paid;
+  const paymentFields = form.querySelector('[data-invoice-payment]');
+  paymentFields.hidden = !paid;
+  for (const control of form.querySelectorAll('[name="payment"]')) control.disabled = !paid;
+  const cashDay = form.querySelector('[data-cash-payment-day]');
+  if (cashDay) {
+    cashDay.hidden = !paid || cashless;
+    form.elements.cashPaidDay.disabled = cashDay.hidden;
+    form.elements.cashPaidDay.min = form.elements.day.value;
+  }
   const check = form.elements.confirmPayment;
   const fields = form.querySelector('.payment-confirmation-fields');
   check.disabled = !cashless;
+  check.required = cashless;
   form.querySelector('.payment-confirmation').hidden = !cashless;
   fields.hidden = !cashless || !check.checked;
   for (const input of fields.querySelectorAll('input')) input.disabled = fields.hidden;
-  form.elements.paymentReference.required = form.elements.payment.value === 'gcash';
+  form.elements.paymentReference.required = payment === 'gcash';
+  form.elements.receivedDay.min = form.elements.day.value;
 }
 
 function expenseFields(record) {
@@ -950,7 +997,8 @@ function renderCheckoutOrder(form) {
 
 function openForm(type, id, draft) {
   if (!state.data || dialog.open || main.getAttribute('aria-busy') === 'true') return;
-  const record = draft ?? (id ? (type === 'sale' ? state.data.sales : state.data.expenses).find((row) => row.id === id) : null);
+  const record = draft ?? (id ? (type === 'sale'
+    ? [...state.data.sales, ...state.data.openInvoices, ...state.data.collections] : state.data.expenses).find((row) => row.id === id) : null);
   if (id && !record) return;
   const label = {
     sale: draft ? 'Review sale' : record ? 'Edit sale' : 'New sale',
@@ -969,7 +1017,8 @@ function openForm(type, id, draft) {
     <div class="settings-prices"><span>Full service <b>${peso(servicePrice('full', shopDate(), state.data.openingDate))}</b></span><span>Wash only <b>₱99</b></span><span>Dry + Fold <b>₱119</b></span></div>
     ${field('Shop opening date', 'openingDate', state.data.openingDate, { type: 'date', required: false,
       detail: 'Set the opening date to apply ₱188 full-service pricing for the first 60 days.' })}`;
-  dialog.innerHTML = `<form data-form="${type}" data-id="${record?.id ?? newId()}" data-day="${state.day}" ${draft ? 'data-checkout' : ''}>
+  dialog.innerHTML = `<form data-form="${type}" data-id="${record?.id ?? newId()}" data-day="${state.day}"
+    data-updated-at="${escapeHtml(record?.updatedAt ?? '')}" ${draft ? 'data-checkout' : ''}>
     <div class="dialog-header"><h2 id="entry-title">${label}</h2><button type="button" class="icon-button" data-action="close" aria-label="Close">${icon('close')}</button></div>
     <div class="dialog-body">${fields}<p class="form-error" data-save-error role="alert" hidden></p></div>
     <div class="dialog-footer">
@@ -986,7 +1035,7 @@ function openForm(type, id, draft) {
     const form = dialog.querySelector('form');
     if (draft) renderCheckoutOrder(form);
     else renderSalePreview(form);
-    renderPaymentConfirmation(form);
+    renderInvoicePayment(form);
   }
 }
 
@@ -1021,7 +1070,7 @@ function toast(message) {
 document.addEventListener('click', (event) => {
   const button = event.target.closest('button');
   if (!button) return;
-  const { action: command, view, period, shift, id, cashDay, salesView, type } = button.dataset;
+  const { action: command, view, period, shift, id, cashDay, salesView, invoiceView, invoiceFilter, type } = button.dataset;
   if (command === 'signup-mode' || command === 'login-mode') {
     showSignIn(command === 'signup-mode');
     return;
@@ -1030,6 +1079,20 @@ document.addEventListener('click', (event) => {
     auth.signOut({ scope: 'local' }).then(({ error }) => {
       if (error) throw error;
     }).catch((error) => toast(registerError(error, 'signout')));
+    return;
+  }
+  if (invoiceView) {
+    state.invoiceFilter = invoiceView;
+    state.salesView = 'records';
+    state.view = 'sales';
+    window.scrollTo(0, 0);
+    load();
+    return;
+  }
+  if (invoiceFilter) {
+    state.invoiceFilter = invoiceFilter;
+    render();
+    main.querySelector(`[data-invoice-filter="${invoiceFilter}"]`).focus({ preventScroll: true });
     return;
   }
   if (salesView || command === 'register') {
@@ -1118,16 +1181,17 @@ document.addEventListener('change', (event) => {
     form.elements.receivedAmount.value = '';
     form.elements.paymentReference.value = '';
     form.elements.receivedDay.value = shopDate();
-    renderPaymentConfirmation(form);
+    renderInvoicePayment(form);
     return;
   }
-  if (form && input.name === 'confirmPayment') {
-    renderPaymentConfirmation(form);
+  if (form && ['confirmPayment', 'invoiceStatus'].includes(input.name)) {
+    renderInvoicePayment(form);
     return;
   }
   if (!form || !['itemType', 'day'].includes(input.name)) return;
   const day = form.elements.day.value;
   if (!day || !form.elements.day.checkValidity()) return;
+  if (input.name === 'day') renderInvoicePayment(form);
   if (form.hasAttribute('data-checkout')) {
     quickSale.day = day;
     for (const line of quickSale.lines) {
@@ -1248,7 +1312,18 @@ dialog.addEventListener('submit', async (event) => {
     const confirmation = raw.confirmPayment
       ? { amount: cents(raw.receivedAmount), reference: raw.paymentReference, receivedDay: raw.receivedDay } : null;
     const lines = form.hasAttribute('data-checkout') ? quickSale.lines : Array.from(form.querySelectorAll('[data-sale-line]'), readSaleLine);
-    data = { day: raw.day, note: raw.note, payment: raw.payment, confirmation, discount: cents(raw.discount), lines, doseUsageVersion: 1 };
+    const customerName = raw.customerName.trim();
+    if (raw.invoiceStatus === 'unpaid' && !customerName) {
+      errorNode.textContent = 'Enter a customer name for the unpaid invoice.';
+      errorNode.hidden = false;
+      form.elements.customerName.focus();
+      return;
+    }
+    data = {
+      day: raw.day, note: raw.note, payment: raw.payment ?? 'cashless', confirmation,
+      customerName, invoiceStatus: raw.invoiceStatus, paidDay: raw.cashPaidDay ?? raw.receivedDay ?? raw.day,
+      expectedUpdatedAt: form.dataset.updatedAt || null, discount: cents(raw.discount), lines, doseUsageVersion: 1,
+    };
   }
   if (type === 'expense') {
     endpoint = '/api/expenses/' + id;
@@ -1285,7 +1360,7 @@ dialog.addEventListener('submit', async (event) => {
     if (form.hasAttribute('data-checkout')) quickSale = { id: newId(), day: shopDate(), lines: [] };
     dialog.close();
     toast({ sale: 'Sale saved', expense: 'Expense saved', stock: 'Inventory counts saved', 'cash-count': 'Cash count saved', settings: 'Pricing settings saved' }[type]);
-    if (data.day) state.day = data.day;
+    if (data.day && (type !== 'sale' || !form.dataset.updatedAt)) state.day = data.day;
     await load();
   } catch (error) {
     errorNode.textContent = registerError(error, type);

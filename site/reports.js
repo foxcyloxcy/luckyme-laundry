@@ -1,4 +1,4 @@
-import { dateRange, lineTotals, paymentMethods, reconcile, saleItems, salePaid, saleTotals, shiftDay, supplies } from './model.js';
+import { dateRange, lineTotals, paymentMethods, reconcile, saleItems, salePaid, salePaymentDay, saleTotals, shiftDay, supplies } from './model.js';
 
 function sortedRange(entries, start, end) {
   return entries.filter(({ day }) => day >= start && day <= end)
@@ -10,11 +10,13 @@ function cycleTotals(receipts) {
   return { ...saleTotals(receipts.flatMap((sale) => sale.lines), discount), discount, orders: receipts.length };
 }
 
-function paymentReport(receipts) {
-  const methods = Object.entries(paymentMethods).map(([key, label]) => {
-    const salesForMethod = receipts.filter(({ payment = 'cash' }) => payment === key);
-    const received = cycleTotals(salesForMethod.filter(salePaid));
-    const pending = cycleTotals(salesForMethod.filter((sale) => !salePaid(sale)));
+function paymentReport(collections, unpaid) {
+  const pendingMethod = (sale) => sale.invoiceStatus === 'unpaid' ? 'unselected' : sale.payment;
+  const labels = { ...paymentMethods };
+  if (unpaid.some((sale) => pendingMethod(sale) === 'unselected')) labels.unselected = 'Awaiting payment';
+  const methods = Object.entries(labels).map(([key, label]) => {
+    const received = cycleTotals(collections.filter(({ payment = 'cash' }) => payment === key));
+    const pending = cycleTotals(unpaid.filter((sale) => pendingMethod(sale) === key));
     return { label, received: received.revenue, receivedCount: received.orders, pending: pending.revenue, pendingCount: pending.orders };
   });
   return {
@@ -26,24 +28,24 @@ function paymentReport(receipts) {
   };
 }
 
-function cashFlow(receipts, spending) {
-  const cashIn = cycleTotals(receipts.filter(({ payment = 'cash' }) => payment === 'cash')).revenue;
+function cashFlow(collections, spending) {
+  const cashIn = cycleTotals(collections.filter(({ payment = 'cash' }) => payment === 'cash')).revenue;
   const cashOut = spending.filter(({ payment = 'cash' }) => payment === 'cash')
     .reduce((sum, { amount }) => sum + amount, 0);
   return { cashIn, cashOut };
 }
 
-function drawerDay(day, receipts, spending, cashCounts) {
-  const { cashIn, cashOut } = cashFlow(receipts.filter((sale) => sale.day === day), spending.filter((expense) => expense.day === day));
+function drawerDay(day, collections, spending, cashCounts) {
+  const { cashIn, cashOut } = cashFlow(collections.filter((sale) => salePaymentDay(sale) === day), spending.filter((expense) => expense.day === day));
   const { opening = 0, counted = null, bankDeposit = 0 } = cashCounts.get(day) ?? {};
   const movement = cashIn - cashOut - bankDeposit;
   const expected = opening + movement;
   return { day, cashIn, cashOut, bankDeposit, movement, opening, counted, expected, difference: counted === null ? null : counted - expected };
 }
 
-function cashReport(day, start, end, receipts, spending, cashCounts) {
+function cashReport(day, start, end, receipts, collections, spending, cashCounts) {
   const days = new Set([
-    ...receipts.map((sale) => sale.day), ...spending.map((expense) => expense.day),
+    ...receipts.map((sale) => sale.day), ...collections.map(salePaymentDay), ...spending.map((expense) => expense.day),
     ...Array.from(cashCounts.keys()).filter((date) => date >= start && date <= end),
   ]);
   const grouped = new Map();
@@ -58,12 +60,12 @@ function cashReport(day, start, end, receipts, spending, cashCounts) {
   const items = Object.keys(saleItems).filter((type) => grouped.has(type)).map((type) => ({
     label: saleItems[type].label, ...grouped.get(type),
   }));
-  const daily = Array.from(days).sort().reverse().map((date) => drawerDay(date, receipts, spending, cashCounts));
+  const daily = Array.from(days).sort().reverse().map((date) => drawerDay(date, collections, spending, cashCounts));
   const bankDeposit = daily.reduce((sum, entry) => sum + entry.bankDeposit, 0);
-  const { cashIn, cashOut } = cashFlow(receipts, spending);
+  const { cashIn, cashOut } = cashFlow(collections, spending);
   return {
     cashIn, cashOut, bankDeposit, movement: cashIn - cashOut - bankDeposit,
-    close: daily.find((entry) => entry.day === day) ?? drawerDay(day, receipts, spending, cashCounts),
+    close: daily.find((entry) => entry.day === day) ?? drawerDay(day, collections, spending, cashCounts),
     days: daily, items,
   };
 }
@@ -90,6 +92,11 @@ export function buildReport(day, period, data) {
   const cashCounts = new Map(Object.entries(data.cashCounts));
   const { start, end } = dateRange(day, period);
   const orders = sortedRange(sales, start, end);
+  const collections = (data.collections ?? sales).filter((sale) => {
+    const receivedDay = salePaymentDay(sale);
+    return receivedDay && receivedDay >= start && receivedDay <= end;
+  });
+  const openInvoices = (data.openInvoices ?? sales).filter((sale) => !salePaid(sale));
   const spending = sortedRange(expenses, start, end);
   const dailySales = sales.filter((entry) => entry.day === day);
   const dailyTotals = cycleTotals(dailySales);
@@ -120,10 +127,11 @@ export function buildReport(day, period, data) {
   }));
   return {
     day, period, start, end, dailyWash: dailyTotals.wash, openingDate, owner, inventory, sales: orders, expenses: spending,
+    collections, openInvoices, outstanding: cycleTotals(openInvoices).revenue,
     wasteTotals: data.wasteTotals ?? { detergent: 0, fabcon: 0 },
     loadAverages: loadAverages(day, data.loadHistory),
-    cash: cashReport(day, start, end, orders, spending, cashCounts),
-    payments: paymentReport(orders),
+    cash: cashReport(day, start, end, orders, collections, spending, cashCounts),
+    payments: paymentReport(collections, orders.filter((sale) => !salePaid(sale))),
     totals: { ...cycleTotals(orders), expenses: spending.reduce((sum, expense) => sum + expense.amount, 0) },
     trend: Array.from({ length: 7 }, (_, index) => {
       const date = shiftDay(day, index - 6);

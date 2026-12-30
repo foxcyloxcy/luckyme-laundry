@@ -92,6 +92,7 @@ export function buildReport(day, period, data) {
   const cashCounts = new Map(Object.entries(data.cashCounts));
   const { start, end } = dateRange(day, period);
   const orders = sortedRange(sales, start, end);
+  const unpaidInvoices = orders.filter((sale) => !salePaid(sale));
   const collections = (data.collections ?? sales).filter((sale) => {
     const receivedDay = salePaymentDay(sale);
     return receivedDay && receivedDay >= start && receivedDay <= end;
@@ -127,11 +128,11 @@ export function buildReport(day, period, data) {
   }));
   return {
     day, period, start, end, dailyWash: dailyTotals.wash, openingDate, owner, inventory, sales: orders, expenses: spending,
-    collections, openInvoices, outstanding: cycleTotals(openInvoices).revenue,
+    collections, unpaidInvoices, openInvoices, outstanding: cycleTotals(openInvoices).revenue,
     wasteTotals: data.wasteTotals ?? { detergent: 0, fabcon: 0 },
     loadAverages: loadAverages(day, data.loadHistory),
     cash: cashReport(day, start, end, orders, collections, spending, cashCounts),
-    payments: paymentReport(collections, orders.filter((sale) => !salePaid(sale))),
+    payments: paymentReport(collections, unpaidInvoices),
     totals: { ...cycleTotals(orders), expenses: spending.reduce((sum, expense) => sum + expense.amount, 0) },
     trend: Array.from({ length: 7 }, (_, index) => {
       const date = shiftDay(day, index - 6);

@@ -293,7 +293,7 @@ function overview(data) {
         <div class="hero-content"><span>${label} received</span><strong>${peso(data.payments.received)}</strong>
           <div class="invoice-shortcuts" aria-label="Invoice records">
             <button type="button" data-invoice-view="paid">${data.payments.receivedCount} paid</button>
-            <button type="button" data-invoice-view="unpaid">${data.openInvoices.length} unpaid</button>
+            <button type="button" data-invoice-view="unpaid">${data.unpaidInvoices.length} unpaid</button>
           </div>
         </div>
         <div class="hero-art" aria-hidden="true"><i></i><i></i><i></i><img class="hero-logo" src="./luckyme-washer.webp" alt="" width="164" height="164"></div>
@@ -500,26 +500,39 @@ function openQuickReceipt() {
 function ledger(data, isSale) {
   const title = isSale ? 'Sales' : 'Expenses';
   const filter = isSale ? state.invoiceFilter : 'all';
-  const records = isSale ? { all: data.sales, paid: data.collections, unpaid: data.openInvoices }[filter] : data.expenses;
-  const recordScope = { all: rangeLabel(data), paid: `${rangeLabel(data)} · by payment date`, unpaid: `All dates · ${peso(data.outstanding)} outstanding` }[filter];
-  const empty = { all: `No ${title.toLowerCase()} in this period`, paid: 'No payments received in this period', unpaid: 'No unpaid invoices' }[filter];
+  const allDates = filter === 'outstanding';
+  const records = isSale ? {
+    all: data.sales, paid: data.collections, unpaid: data.unpaidInvoices, outstanding: data.openInvoices,
+  }[filter] : data.expenses;
+  const range = rangeLabel(data);
+  const recordScope = {
+    all: range, paid: `${range} · by payment date`,
+    unpaid: `${range} · ${peso(data.payments.pending)} outstanding`,
+    outstanding: `All dates · ${peso(data.outstanding)} outstanding`,
+  }[filter];
+  const empty = {
+    all: `No ${title.toLowerCase()} in this period`, paid: 'No payments received in this period',
+    unpaid: 'No unpaid invoices in this period', outstanding: 'No unpaid invoices',
+  }[filter];
   const description = isSale ? 'Log laundry services and supply add-ons.' : 'Track day-to-day shop spending.';
   return `${pageHeader(title, description, action(isSale ? 'New sale' : 'New expense', isSale ? 'register' : 'expense'))}
     ${isSale ? salesTabs() : ''}
-    ${dateControls(data)}
+    ${allDates ? '' : `${dateControls(data)}
     <div class="ledger-metrics ${isSale ? 'sales-metrics' : 'expense-metrics'}">
       ${metric(isSale ? 'sales' : 'expenses', isSale ? 'sky' : 'coral', peso(isSale ? data.payments.received : data.totals.expenses), isSale ? 'Payments received' : 'Total expenses')}
       ${isSale ? metric('washer', 'sky', data.totals.wash, 'Wash cycles') + metric('dry', 'gold', data.totals.dry, 'Dry cycles') : ''}
-    </div>
+    </div>`}
     <section class="panel activity-panel">
-      <div class="panel-heading"><div><h2>${isSale ? 'Sale records' : 'Expense records'}</h2><p>${recordScope}</p></div></div>
-      ${isSale ? `<div class="sales-tabs invoice-filter" aria-label="Filter invoices">${Object.entries({ all: 'All', paid: 'Paid', unpaid: 'Unpaid' }).map(([value, label]) =>
+      <div class="panel-heading"><div><h2>${allDates ? 'Unpaid invoices' : isSale ? 'Sale records' : 'Expense records'}</h2><p>${recordScope}</p></div></div>
+      ${isSale && !allDates ? `<div class="sales-tabs invoice-filter" aria-label="Filter invoices">${Object.entries({ all: 'All', paid: 'Paid', unpaid: 'Unpaid' }).map(([value, label]) =>
         `<button type="button" data-invoice-filter="${value}" aria-pressed="${filter === value}">${label}</button>`).join('')}</div>` : ''}
+      ${filter === 'unpaid' ? '<button type="button" class="text-button invoice-scope-link" data-invoice-view="outstanding">View unpaid across all dates</button>' : ''}
+      ${allDates ? '<button type="button" class="text-button invoice-scope-link" data-invoice-filter="unpaid">Back to date filter</button>' : ''}
       ${records.length ? records.map((item) => rowMarkup(item, isSale, filter !== 'all' || data.period !== 'day')).join('') : `
         <div class="empty"><span class="tile-icon ${isSale ? 'sky' : 'coral'}">${icon(isSale ? 'sales' : 'expenses')}</span>
         <div><strong>${empty}</strong></div></div>`}
     </section>
-    ${isSale ? paymentBreakdown(data) : ''}`;
+    ${isSale && !allDates ? paymentBreakdown(data) : ''}`;
 }
 
 function cashDifference(difference) {
@@ -559,7 +572,7 @@ function cashItemsPanel(data) {
     </table>` : '<p class="cash-empty">No sales in this period.</p>'}
     <dl class="drawer-count cashless-totals">
       <div><dt>Cashless received</dt><dd>${peso(data.payments.received - cashIn)}</dd></div>
-      <div><dt><button type="button" class="cash-day-link" data-invoice-view="unpaid">Unpaid invoices (all dates)</button></dt><dd>${peso(data.outstanding)}</dd></div>
+      <div><dt><button type="button" class="cash-day-link" data-invoice-view="outstanding">Unpaid invoices (all dates)</button></dt><dd>${peso(data.outstanding)}</dd></div>
       <div><dt>Cashless expenses</dt><dd>${peso(totals.expenses - cashOut)}</dd></div>
     </dl>
   </section>`;

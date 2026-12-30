@@ -348,10 +348,14 @@ test('Register access, atomic receipt edits, and daily reports', async (t) => {
   assert.equal(issuedReport.cash.cashIn, 0);
   assert.equal(issuedReport.payments.pending, 37000);
   assert.equal(issuedReport.payments.received, 0);
+  assert.deepEqual(issuedReport.unpaidInvoices.map(({id}) => id), [invoiceId]);
   const laterSnapshot = await overview(paidDay);
   const outstanding = laterSnapshot.openInvoices.find(({id}) => id === invoiceId);
   assert.equal(outstanding.customerName, 'Maria Santos');
   assert.equal(laterSnapshot.sales.some(({id}) => id === invoiceId), false);
+  const laterReport = buildReport(paidDay, 'day', laterSnapshot);
+  assert.deepEqual(laterReport.unpaidInvoices, []);
+  assert.ok(laterReport.openInvoices.some(({id}) => id === invoiceId));
   await assert.rejects(() => write('sales', invoiceId, cashSale), /sale has changed/);
   const settle = {...invoice, invoiceStatus: 'paid', paidDay, expectedUpdatedAt: outstanding.updatedAt};
   await assert.rejects(() => write('sales', invoiceId, {...settle, payment: 'gcash'}), /Confirm the funds/);
@@ -381,4 +385,19 @@ test('Register access, atomic receipt edits, and daily reports', async (t) => {
   await assert.rejects(() => overview(day), {code: '42501'});
   await assert.rejects(() => writeInventory(day, counts), {code: '42501'});
   await assert.rejects(() => saveCashCount(day, openingAndCount), {code: '42501'});
+});
+
+test('December 29 unpaid invoices follow the selected day, week, and month', () => {
+  const unpaid = (day) => ({
+    id: day, day, updatedAt: day + 'T02:00:00Z', invoiceStatus: 'unpaid',
+    lines: [{ type: 'full', quantity: 1, unitPrice: 18800 }],
+  });
+  const sales = ['2026-12-24', '2026-12-29', '2026-12-30'].map(unpaid);
+  const data = { sales, openInvoices: sales, expenses: [], stock: {}, cashCounts: {} };
+  const scope = (period) => buildReport('2026-12-29', period, data);
+  assert.deepEqual(scope('day').unpaidInvoices.map(({day}) => day), ['2026-12-29']);
+  assert.equal(scope('day').payments.pending, 18800);
+  assert.deepEqual(scope('week').unpaidInvoices.map(({day}) => day), ['2026-12-30', '2026-12-29']);
+  assert.equal(scope('month').unpaidInvoices.length, 3);
+  assert.equal(scope('day').openInvoices.length, 3);
 });

@@ -246,6 +246,14 @@ main { max-width: 1400px; margin: 0 auto; padding: 22px 16px calc(88px + env(saf
 .inventory-card dl div { display: flex; justify-content: space-between; gap: 10px; border-top: 1px solid var(--line); padding: 9px 0; font-size: 13px; }
 .inventory-card dt { color: var(--muted); }
 .inventory-card dd { margin: 0; text-align: right; font-weight: 650; }
+.inventory-table td { font-variant-numeric: tabular-nums; }
+.inventory-table .inventory-variance th, .inventory-table .inventory-variance td {
+  border-bottom: 0; font-weight: 750;
+}
+.inventory-daily { margin-top: 12px; }
+.inventory-daily > summary { min-height: 44px; padding-block: 10px; cursor: pointer; font-weight: 700; }
+.inventory-daily .inventory-grid { margin: 6px 0 0; }
+.inventory-daily h3 { font-size: 15px; }
 .comparison { border-radius: 8px; background: var(--canvas); color: var(--muted); padding: 9px 10px; font-size: 12px; line-height: 1.4; margin-top: 7px; }
 .comparison.matched { background: var(--sky); color: #0b5483; }
 .comparison.variance { background: var(--soft-coral); color: #8b332a; }

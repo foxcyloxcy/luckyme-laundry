@@ -19,7 +19,8 @@ export async function api(path, options) {
   if (url.pathname === '/api/shop') {
     const day = url.searchParams.get('day') ?? shopDate();
     const period = url.searchParams.get('period') ?? 'day';
-    const endpoint = url.searchParams.has('overview') ? 'luckyme_overview' : 'luckyme_read_v2';
+    const endpoint = url.searchParams.has('inventory') ? 'luckyme_inventory_report'
+      : url.searchParams.has('overview') ? 'luckyme_overview' : 'luckyme_read_v2';
     const { data, error } = await supabase.rpc(endpoint, { p_day: day, p_period: period });
     if (error) throw error;
     return buildReport(day, period, data);

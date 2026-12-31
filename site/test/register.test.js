@@ -377,11 +377,52 @@ test('Register access, atomic receipt edits, and daily reports', async (t) => {
   assert.equal(mixedPayments.cash.cashIn, 37000);
   assert.equal(mixedPayments.payments.received, 74000);
 
+  const firstStockDay = '2003-12-26';
+  const lastStockDay = '2003-12-30';
+  const inventoryReport = async (day, period = 'day') => (await db.query(
+    'select public.luckyme_inventory_report($1,$2) as result', [day, period],
+  )).rows[0].result;
+  await writeInventory(firstStockDay, {
+    detergent: {starting: 229, closing: 211},
+    fabcon: {starting: 128, closing: 115, extraWashDoses: 1},
+  });
+  await write('sales', '01a00000-0000-4000-a000-000000000043', {
+    day: '2003-12-28', payment: 'cash', note: '', doseUsageVersion: 1,
+    lines: [
+      {type: 'full', quantity: 79, unitPrice: 18800},
+      {type: 'detergent-ariel', quantity: 3, unitPrice: 2000, supplyUse: 'extra'},
+      {type: 'fabcon-downy-antibac', quantity: 4, unitPrice: 1500, supplyUse: 'extra'},
+      {type: 'detergent-tide', quantity: 3, unitPrice: 2000, supplyUse: 'replacement'},
+    ],
+  });
+  await writeInventory(lastStockDay, {
+    detergent: {purchased: 60, closing: 202, waste: 2},
+    fabcon: {purchased: 70, closing: 130, waste: 1},
+  });
+  await writeInventory(lastStockDay, {detergent: {closing: 202}, fabcon: {closing: 130}});
+  const stock = buildReport(lastStockDay, 'day', await inventoryReport(lastStockDay)).inventoryReconciliation;
+  assert.deepEqual(stock.detergent, {
+    firstDay: firstStockDay, initialPurchase: 229, purchased: 60, purchasedToday: 60,
+    used: 82, waste: 2, expected: 205, actual: 202, variance: -3,
+  });
+  assert.deepEqual(stock.fabcon, {
+    firstDay: firstStockDay, initialPurchase: 128, purchased: 70, purchasedToday: 70,
+    used: 84, waste: 1, expected: 113, actual: 130, variance: 17,
+  });
+  const earlierStock = buildReport('2003-12-29', 'day', await inventoryReport('2003-12-29')).inventoryReconciliation;
+  assert.equal(earlierStock.detergent.expected, 147);
+  assert.equal(earlierStock.detergent.variance, null);
+  await assert.rejects(() => writeInventory(lastStockDay, {
+    detergent: {purchased: -2}, fabcon: {},
+  }), {code: '22023'});
+
   await login('stranger');
+  await assert.rejects(() => inventoryReport(lastStockDay), {code: '42501'});
   await assert.rejects(() => overview(day), {code: '42501'});
   await assert.rejects(() => writeInventory(day, counts), {code: '42501'});
   await assert.rejects(() => saveCashCount(day, openingAndCount), {code: '42501'});
   await login();
+  await assert.rejects(() => inventoryReport(lastStockDay), {code: '42501'});
   await assert.rejects(() => overview(day), {code: '42501'});
   await assert.rejects(() => writeInventory(day, counts), {code: '42501'});
   await assert.rejects(() => saveCashCount(day, openingAndCount), {code: '42501'});

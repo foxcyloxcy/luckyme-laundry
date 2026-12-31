@@ -128,6 +128,11 @@ export function buildReport(day, period, data) {
   }));
   return {
     day, period, start, end, dailyWash: dailyTotals.wash, openingDate, owner, inventory, sales: orders, expenses: spending,
+    inventoryReconciliation: data.reconciliation && Object.fromEntries(Object.entries(data.reconciliation).map(([key, stock]) => {
+      const expected = stock.initialPurchase === null ? null : stock.initialPurchase + stock.purchased - stock.used - stock.waste;
+      const actual = inventory[key].closing;
+      return [key, { ...stock, expected, actual, variance: actual === null || expected === null ? null : actual - expected }];
+    })),
     collections, unpaidInvoices, openInvoices, outstanding: cycleTotals(openInvoices).revenue,
     wasteTotals: data.wasteTotals ?? { detergent: 0, fabcon: 0 },
     loadAverages: loadAverages(day, data.loadHistory),

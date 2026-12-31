@@ -116,6 +116,7 @@ async function load() {
   const currentRequest = ++requestNumber;
   const params = new URLSearchParams({ day: state.day, period: state.period });
   if (state.view === 'overview') params.set('overview', 'true');
+  if (state.view === 'inventory') params.set('inventory', 'true');
   main.setAttribute('aria-busy', 'true');
   try {
     const data = await api('/api/shop?' + params);
@@ -622,46 +623,65 @@ function stockCount(key, label, total, breakdown) {
   </details>`;
 }
 
+function inventoryReconciliation(data) {
+  const stock = data.inventoryReconciliation;
+  const firstDay = Object.values(stock).map((item) => item.firstDay).filter(Boolean).sort()[0];
+  const period = firstDay ? `${shortDate(firstDay)}–${fullDate(data.day)} · Doses` : `Through ${fullDate(data.day)} · Doses`;
+  const rows = [
+    ['initialPurchase', 'First purchase'],
+    ['purchased', 'Additional purchases'],
+    ['used', 'Doses used'],
+    ['waste', 'Waste'],
+    ['expected', 'Expected closing inventory'],
+    ['actual', 'Actual closing count'],
+    ['variance', 'Count variance'],
+  ];
+  return `<section class="panel inventory-card" aria-labelledby="inventory-reconciliation-heading">
+    <div class="panel-heading"><div><h2 id="inventory-reconciliation-heading">Inventory reconciliation</h2><p>${period}</p></div></div>
+    <table class="cash-table inventory-table" aria-labelledby="inventory-reconciliation-heading">
+      <thead><tr><th scope="col">Movement</th>${Object.values(supplies).map(label => `<th scope="col">${label}</th>`).join('')}</tr></thead>
+      <tbody>${rows.map(([key, label]) => `<tr class="${key === 'variance' ? 'inventory-variance' : ''}">
+        <th scope="row">${label}</th>
+        ${Object.keys(supplies).map(supply => {
+          const value = stock[supply][key];
+          const variance = key === 'variance' && value !== null && value !== 0;
+          const display = variance ? `${Math.abs(value)} ${value < 0 ? 'short' : 'over'}` : value ?? 'Pending';
+          return `<td class="${variance ? 'cash-variance' : ''}">${display}</td>`;
+        }).join('')}
+      </tr>`).join('')}</tbody>
+    </table>
+  </section>`;
+}
+
 function inventoryPanel(data) {
-  return `${pageHeader('Inventory', 'Count detergent and Fabcon in doses.', action('Edit counts', 'stock', 'edit'))}
+  return `${pageHeader('Inventory', '', action('Edit counts', 'stock', 'edit'))}
     ${dateControls(data)}
+    ${inventoryReconciliation(data)}
     ${data.period === 'day' ? '' : `<section class="panel inventory-waste-panel">${wasteSummary(data)}</section>`}
+    <details class="panel inventory-card inventory-daily">
+    <summary>Daily counts and usage</summary>
     <div class="inventory-grid">
     ${Object.entries(supplies).map(([key, label]) => {
       const item = data.inventory[key];
-      let comparison = 'A starting count and a closing count are needed to compare usage.';
-      let status = 'pending';
-      if (item.washDoses !== null && item.washDoses < 0) {
-        comparison = 'Closing count, non-wash stock out, and waste exceed the starting count. Check the counts.';
-        status = 'variance';
-      } else if (item.difference === 0) {
-        comparison = 'Closing count matches expected stock';
-        status = 'matched';
-      } else if (item.difference !== null) {
-        comparison = `${Math.abs(item.difference)} ${Math.abs(item.difference) === 1 ? 'dose' : 'doses'} ${item.difference < 0 ? 'more' : 'fewer'} in stock than expected`;
-        status = 'variance';
-      }
-      return `<section class="panel inventory-card">
-        <div class="panel-heading"><div class="heading-icon"><span class="tile-icon ${key === 'detergent' ? 'sky' : 'gold'}">${icon(key === 'detergent' ? 'drop' : 'flower')}</span><div><h2>${label}</h2>${data.period === 'day' ? '' : `<p>${fullDate(data.day)} counts</p>`}</div></div></div>
+      return `<section>
+        <h3>${label}</h3>
         ${stockCount(key, 'Starting count', item.opening, item.starting === null ? item.carriedBreakdown : item.startingBreakdown)}
         ${stockCount(key, 'Closing count', item.closing, item.closingBreakdown)}
         <dl>
+          <div><dt>Purchases (doses)</dt><dd>${data.inventoryReconciliation[key].purchasedToday}</dd></div>
           <div><dt>Add-on doses sold</dt><dd>${item.addOns}</dd></div>
           ${item.usage.replacement ? `<div><dt>Paid replacements used in washes</dt><dd>${item.usage.replacement}</dd></div>` : ''}
           ${item.extraDoses ? `<div><dt>Extra doses used in washes</dt><dd>${item.extraDoses}</dd></div>` : ''}
           ${item.usage['take-home'] ? `<div><dt>Take-home doses</dt><dd>${item.usage['take-home']}</dd></div>` : ''}
           ${item.usage.unclassified ? `<div><dt>Add-ons with usage unrecorded</dt><dd>${item.usage.unclassified}</dd></div>` : ''}
           <div><dt>Waste (doses)</dt><dd>${item.waste}</dd></div>
-          <div><dt>Estimated wash doses from stock</dt><dd>${item.washDoses === null ? 'Pending' : item.washDoses < 0 ? 'Check counts' : item.washDoses}</dd></div>
-          <div><dt>Expected wash doses</dt><dd>${item.expectedWashDoses}</dd></div>
-          <div><dt>Expected closing stock</dt><dd>${item.estimatedClosing ?? 'Pending'}</dd></div>
+          <div><dt>Wash doses logged</dt><dd>${item.expectedWashDoses}</dd></div>
         </dl>
-        <p class="comparison ${status}">${escapeHtml(comparison)}</p>
       </section>`;
     }).join('')}
     </div>
     <p class="inventory-note">Each wash expects one dose of each supply. Replacements count toward that dose, and extras increase expected usage. Take-home and unclassified add-ons are counted as stock out.</p>
-    <p class="inventory-note">The closing count and product breakdown carry forward to the next day.</p>`;
+    </details>`;
 }
 
 function render() {
@@ -893,6 +913,9 @@ function stockFields(data) {
         })}
         ${field('Closing count', key + 'Closing', closing ?? '', {
           ...stockCountInput, readOnly: Object.keys(closingBreakdown).length > 0, detail: 'Leave blank if still pending.',
+        })}
+        ${field('Purchases (doses)', key + 'Purchased', data.inventoryReconciliation[key].purchasedToday || '', {
+          ...stockCountInput, placeholder: '0', detail: 'Enter the total new doses bought on this date.',
         })}
         ${field('Waste (doses)', key + 'Waste', waste || '', { ...stockCountInput, placeholder: '0', detail: 'Spilled or discarded doses.' })}
         ${field('Extra doses used (unsold)', key + 'ExtraWash', extraWashDoses || '', {
@@ -1349,6 +1372,7 @@ dialog.addEventListener('submit', async (event) => {
       .map((code) => [code, count(`${key}-${kind}-${code}`)]).filter(([, value]) => value !== null));
     data = Object.fromEntries(Object.keys(supplies).map((key) => [key, {
       starting: count(key + 'Starting'), closing: count(key + 'Closing'), waste: count(key + 'Waste') ?? 0,
+      purchased: count(key + 'Purchased') ?? 0,
       extraWashDoses: count(key + 'ExtraWash') ?? 0,
       startingBreakdown: breakdown(key, 'start'), closingBreakdown: breakdown(key, 'close'),
     }]));
